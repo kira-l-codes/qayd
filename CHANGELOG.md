@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.0
+
+- Four notes from testing 1.1.0, fixed together.
+- The keyboard no longer hides his work: the sheets rise above it and scroll, the lists shrink into
+  the space that is left, and on the entry screen the app's number pad steps aside while he writes a
+  note, so the field he is typing in stays visible.
+- The small green dot beside «قيد» in the header is gone. Nothing decorative sits next to the name.
+- The customer card shows three labelled figures for each currency instead of a line he had to work
+  out: عليه what the customer took on credit, دفع what he paid, and الباقي the remaining balance as
+  the largest figure in the mint.
+- Debts and payments are told apart by colour as well as by sign: a payment is mint, a debt a muted
+  clay red, carried only by the figure and the arrow on a neutral row, with the + and − kept so the
+  direction never rests on colour alone.
+
 ## 1.1.0
 
 - A floating pill bar with the three places the app is used in, each with its own job:

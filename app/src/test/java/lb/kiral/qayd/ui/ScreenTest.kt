@@ -7,7 +7,12 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -149,14 +154,40 @@ class ScreenTest {
     }
 
     @Test
+    fun theDebtsPlaceInLightAndInPureBlack() {
+        val state = seeded()
+        state.tab = Tab.DEBTS
+        var mode by mutableStateOf(ThemeMode.LIGHT)
+        compose.setContent { QaydTheme(mode) { AppBackground { HomeShell(state) } } }
+        shot("19-debts-light")
+        compose.runOnIdle { mode = ThemeMode.OLED }
+        shot("20-debts-oled")
+    }
+
+    @Test
     fun theCustomerCard() {
         val state = seeded()
         val ahmed = state.customers.first { it.name == "أحمد صبّاح" }.id
-        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { CustomerScreen(state, ahmed) } } }
+        var mode by mutableStateOf(ThemeMode.DARK)
+        compose.setContent { QaydTheme(mode) { AppBackground { CustomerScreen(state, ahmed) } } }
         shot("07-customer-dark")
         compose.onNodeWithTag("balance-usd").assertExists()
-        compose.onNodeWithText("1,300,000 − 700,000", substring = true).assertExists()
-        compose.onNodeWithText("600,000", substring = true).assertExists()
+        compose.onNodeWithTag("balance-lbp").assertExists()
+        // Three labelled figures per currency, not a line he has to work out in his head.
+        compose.onAllNodesWithText("عليه").assertCountEquals(2)
+        compose.onAllNodesWithText("دفع").assertCountEquals(2)
+        compose.onAllNodesWithText("الباقي").assertCountEquals(2)
+        compose.onNode(hasText("500") and hasAnyAncestor(hasTestTag("balance-usd"))).assertExists()
+        compose.onNode(hasText("100") and hasAnyAncestor(hasTestTag("balance-usd"))).assertExists()
+        compose.onNode(hasText("400") and hasAnyAncestor(hasTestTag("balance-usd"))).assertExists()
+        compose.onNode(hasText("1,300,000") and hasAnyAncestor(hasTestTag("balance-lbp"))).assertExists()
+        compose.onNode(hasText("700,000") and hasAnyAncestor(hasTestTag("balance-lbp"))).assertExists()
+        compose.onNode(hasText("600,000") and hasAnyAncestor(hasTestTag("balance-lbp"))).assertExists()
+        compose.onNodeWithText("− 700,000", substring = true).assertDoesNotExist()
+        compose.runOnIdle { mode = ThemeMode.OLED }
+        shot("17-customer-oled")
+        compose.runOnIdle { mode = ThemeMode.LIGHT }
+        shot("18-customer-light")
     }
 
     @Test
@@ -261,6 +292,8 @@ class ScreenTest {
         compose.onNodeWithTag("picker-search").performTextInput("زبون")
         shot("15-picker-sheet-dark")
         compose.onNodeWithText("أحمد صبّاح", substring = true).performClick()
+        compose.waitForIdle()
+        compose.runOnIdle { state.back() }
         compose.waitForIdle()
         // A new customer: the sheet scrolls while the name field is being written.
         compose.onNodeWithTag("nav-customers").performClick()

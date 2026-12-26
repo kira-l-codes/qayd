@@ -490,9 +490,48 @@ fun EmptyState(title: String, hint: String, modifier: Modifier = Modifier) {
 
 // --------------------------------------------------------------------------- one customer
 
-/** A currency's net figure, with the sum it came from written under it in small type. */
+/**
+ * The customer card's balances: for each currency, what he took on credit, what he paid, and what is
+ * left. The remaining figure is the biggest one and wears the mint, because it is the number the shop
+ * reads first; debts are neutral and payments are green.
+ */
 @Composable
-fun BalanceTile(
+fun BalancesCard(balance: Balances.CustomerBalance, modifier: Modifier = Modifier) {
+    val colors = Qayd.colors
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(colors.surface)
+            .border(1.dp, colors.hairline, RoundedCornerShape(24.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        CurrencyBalance(
+            currency = Currency.USD,
+            net = balance.usd,
+            debts = balance.usdDebts,
+            payments = balance.usdPayments,
+            modifier = Modifier.testTag("balance-usd")
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 11.dp)
+                .height(1.dp)
+                .background(colors.hairline)
+        )
+        CurrencyBalance(
+            currency = Currency.LBP,
+            net = balance.lbp,
+            debts = balance.lbpDebts,
+            payments = balance.lbpPayments,
+            modifier = Modifier.testTag("balance-lbp")
+        )
+    }
+}
+
+@Composable
+private fun CurrencyBalance(
     currency: Currency,
     net: Long,
     debts: Long,
@@ -500,42 +539,55 @@ fun BalanceTile(
     modifier: Modifier = Modifier
 ) {
     val colors = Qayd.colors
-    Column(
-        modifier
-            .clip(RoundedCornerShape(24.dp))
-            .background(colors.surface)
-            .border(1.dp, colors.hairline, RoundedCornerShape(24.dp))
-            .padding(14.dp)
-    ) {
+    Column(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(currency.titleAr, style = Type.small, color = colors.muted)
-            Spacer(Modifier.width(6.dp))
             CurrencyTag(currency)
+            Spacer(Modifier.width(6.dp))
+            Text(currency.titleAr, style = Type.small, color = colors.faint)
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(9.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BalanceFigure("عليه", Money.format(debts, currency), colors.text, false, Modifier.weight(1f))
+            BalanceFigure("دفع", Money.format(payments, currency), colors.mint, false, Modifier.weight(1f))
+            BalanceFigure(
+                "الباقي",
+                Money.format(net, currency),
+                if (net < 0) colors.danger else colors.mint,
+                true,
+                Modifier.weight(1.25f)
+            )
+        }
+    }
+}
+
+/** One labelled figure: the small Arabic label, then the number itself. */
+@Composable
+private fun BalanceFigure(
+    label: String,
+    value: String,
+    color: Color,
+    emphasis: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colors = Qayd.colors
+    Column(modifier) {
+        Text(label, style = Type.small, color = colors.faint)
+        Spacer(Modifier.height(2.dp))
         Text(
-            Money.ltr(Money.format(net, currency)),
-            style = Type.display.copy(fontSize = 26.sp, lineHeight = 32.sp),
-            color = when {
-                net < 0 -> colors.danger
-                currency == Currency.USD -> colors.mint
-                else -> colors.sand
-            },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            Money.ltr("${Money.format(debts, currency)} − ${Money.format(payments, currency)}"),
-            style = Type.small,
-            color = colors.faint,
+            Money.ltr(value),
+            style = if (emphasis) Type.row else Type.amountSmall,
+            color = color,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
     }
 }
 
-/** A debt or a payment in the customer's one timeline. Payments are the mint rows that come down. */
+/**
+ * A debt or a payment in the customer's one timeline. The row itself stays neutral: only the figure
+ * and the arrow carry the direction, a debt in clay and a payment in mint, and the + and − stay so the
+ * direction never rests on colour alone.
+ */
 @Composable
 fun EntryRow(
     entry: Entry,
@@ -550,8 +602,8 @@ fun EntryRow(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(if (isPayment) colors.mintSoft else colors.surface)
-            .border(1.dp, if (isPayment) Color.Transparent else colors.hairline, RoundedCornerShape(20.dp))
+            .background(colors.surface)
+            .border(1.dp, colors.hairline, RoundedCornerShape(20.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongPress)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -560,13 +612,13 @@ fun EntryRow(
             Modifier
                 .size(34.dp)
                 .clip(CircleShape)
-                .background(if (isPayment) colors.mint.copy(alpha = 0.18f) else colors.surfaceHigh),
+                .background(colors.surfaceHigh),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 if (isPayment) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
                 null,
-                tint = if (isPayment) colors.mint else colors.muted,
+                tint = if (isPayment) colors.mint else colors.clay,
                 modifier = Modifier.size(17.dp)
             )
         }
@@ -596,7 +648,7 @@ fun EntryRow(
         Text(
             Money.ltr((if (isPayment) "−" else "+") + Money.display(entry.amount, entry.currency)),
             style = Type.amount,
-            color = if (isPayment) colors.mint else colors.text
+            color = if (isPayment) colors.mint else colors.clay
         )
     }
 }

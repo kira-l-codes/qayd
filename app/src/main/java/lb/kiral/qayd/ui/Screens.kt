@@ -490,22 +490,7 @@ fun CustomerScreen(state: QaydState, customerId: String) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item(key = "balances") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BalanceTile(
-                        currency = Currency.USD,
-                        net = balance.usd,
-                        debts = balance.usdDebts,
-                        payments = balance.usdPayments,
-                        modifier = Modifier.weight(1f).testTag("balance-usd")
-                    )
-                    BalanceTile(
-                        currency = Currency.LBP,
-                        net = balance.lbp,
-                        debts = balance.lbpDebts,
-                        payments = balance.lbpPayments,
-                        modifier = Modifier.weight(1f).testTag("balance-lbp")
-                    )
-                }
+                BalancesCard(balance)
             }
             // The phone is already the line under his name in the header; this card is only the notes.
             if (customer.notes.isNotBlank()) {

@@ -23,8 +23,9 @@ import lb.kiral.qayd.R
 enum class ThemeMode { DARK, OLED, LIGHT }
 
 /**
- * The colours of one theme. One mint accent carries every action and every dollar figure; the lira
- * keeps a warm sand tone of its own, so the two currencies stay apart without a second accent.
+ * The colours of one theme. One mint accent carries every action, every payment and every remaining
+ * figure; the lira keeps a warm sand tone of its own, and a debt is a muted clay, never the red of an
+ * error, so the two currencies and the two directions stay apart without a second accent.
  */
 data class QaydColors(
     val bg: Color,
@@ -40,6 +41,7 @@ data class QaydColors(
     val mintInk: Color,
     val mintSoft: Color,
     val sand: Color,
+    val clay: Color,
     val danger: Color,
     val light: Boolean
 )
@@ -58,6 +60,7 @@ private val DarkColors = QaydColors(
     mintInk = Color(0xFF04150E),
     mintSoft = Color(0x243BE39B),
     sand = Color(0xFFE8DCC4),
+    clay = Color(0xFFD0866E),
     danger = Color(0xFFFF6B6B),
     light = false
 )
@@ -84,6 +87,7 @@ private val LightColors = QaydColors(
     mintInk = Color(0xFFFFFFFF),
     mintSoft = Color(0x1A0FA96F),
     sand = Color(0xFF8A6A28),
+    clay = Color(0xFFA85C43),
     danger = Color(0xFFC0392B),
     light = true
 )
