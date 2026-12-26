@@ -38,6 +38,16 @@ sealed interface Route {
     ) : Route {
         override val depth: Int get() = 2
     }
+
+    /** The account of one customer, ready to send. */
+    data class Statement(val customerId: String) : Route {
+        override val depth: Int get() = 2
+    }
+
+    /** Every debt grouped by its category. */
+    data object Reports : Route {
+        override val depth: Int get() = 1
+    }
 }
 
 /**
@@ -74,6 +84,9 @@ class QaydState(val store: Store) {
     var actionsForEntry by mutableStateOf<Entry?>(null)
     var deletingEntry by mutableStateOf<Entry?>(null)
     var dateSheetOpen by mutableStateOf(false)
+    var showOverdue by mutableStateOf(false)
+    var showCategories by mutableStateOf(false)
+    var promiseSheetOpen by mutableStateOf(false)
 
     val customers: List<Customer> get() = ledger.customers
     val entries: List<Entry> get() = ledger.entries
@@ -97,6 +110,8 @@ class QaydState(val store: Store) {
         route = when (current) {
             is Route.Home -> Route.Home
             is Route.Customer -> Route.Home
+            is Route.Statement -> Route.Customer(current.customerId)
+            is Route.Reports -> Route.Home
             is Route.Form -> when (current.origin) {
                 EntryOrigin.CUSTOMER -> Route.Customer(current.customerId)
                 EntryOrigin.DEBTS -> {
@@ -173,7 +188,8 @@ class QaydState(val store: Store) {
         currency: Currency,
         date: String,
         note: String,
-        entryId: String? = null
+        entryId: String? = null,
+        category: String = ""
     ): Boolean {
         if (amount <= 0L) return false
         val existing = entryId?.let { entry(it) }
@@ -185,9 +201,11 @@ class QaydState(val store: Store) {
             currency = currency,
             date = date,
             note = note.trim(),
-            createdAt = existing?.createdAt ?: System.currentTimeMillis()
+            createdAt = existing?.createdAt ?: System.currentTimeMillis(),
+            category = category.trim()
         )
         persist(ledger.copy(entries = ledger.entries.filterNot { it.id == saved.id } + saved))
+        if (saved.category.isNotBlank()) rememberCategory(saved.category)
         message = when {
             existing != null -> "حُفظ التعديل"
             kind == EntryKind.DEBT -> "سُجّل الدين"
@@ -199,6 +217,82 @@ class QaydState(val store: Store) {
     fun deleteEntry(id: String) {
         persist(ledger.copy(entries = ledger.entries.filterNot { it.id == id }))
         message = "حُذفت الحركة"
+    }
+
+    /** The day he promised to pay by, or blank to take the promise back. */
+    fun setPromise(customerId: String, date: String) {
+        val customer = customer(customerId) ?: return
+        persist(ledger.copy(customers = ledger.customers.map { if (it.id == customerId) customer.copy(promiseDate = date) else it }))
+        message = if (date.isBlank()) "أُزيل الوعد" else "حُفظ الوعد"
+    }
+
+    fun rememberCategory(name: String) {
+        if (name.isBlank() || settings.lastCategory == name) return
+        settings = settings.copy(lastCategory = name)
+        store.saveSettings(settings)
+    }
+
+    fun addCategory(name: String): Boolean {
+        val clean = name.trim()
+        if (clean.isEmpty()) return false
+        if (settings.categories.any { it == clean }) return false
+        settings = settings.copy(categories = settings.categories + clean)
+        store.saveSettings(settings)
+        message = "أُضيفت الفئة"
+        return true
+    }
+
+    /** Renaming carries the movements with it, so no debt is left under a name he no longer keeps. */
+    fun renameCategory(from: String, to: String): Boolean {
+        val clean = to.trim()
+        if (clean.isEmpty() || from == clean) return false
+        if (settings.categories.any { it == clean }) return false
+        settings = settings.copy(
+            categories = settings.categories.map { if (it == from) clean else it },
+            lastCategory = if (settings.lastCategory == from) clean else settings.lastCategory
+        )
+        store.saveSettings(settings)
+        persist(ledger.copy(entries = ledger.entries.map { if (it.category == from) it.copy(category = clean) else it }))
+        message = "حُفظت الفئة"
+        return true
+    }
+
+    /** Taking a category out of the list leaves the debts that already carry it untouched. */
+    fun deleteCategory(name: String) {
+        settings = settings.copy(
+            categories = settings.categories.filterNot { it == name },
+            lastCategory = if (settings.lastCategory == name) "" else settings.lastCategory
+        )
+        store.saveSettings(settings)
+        message = "حُذفت الفئة"
+    }
+
+    /** What every category carries: how many debts, and how much in each currency. */
+    fun reportByCategory(): List<CategoryReport> {
+        val names = LinkedHashSet<String>(settings.categories)
+        for (entry in ledger.entries) if (entry.kind == EntryKind.DEBT && entry.category.isNotBlank()) names += entry.category
+        val reports = ArrayList<CategoryReport>()
+        for (name in names) {
+            var count = 0
+            var usd = 0L
+            var lbp = 0L
+            for (entry in ledger.entries) {
+                if (entry.kind != EntryKind.DEBT || entry.category != name) continue
+                count++
+                if (entry.currency == Currency.USD) usd += entry.amount else lbp += entry.amount
+            }
+            reports += CategoryReport(name = name, count = count, usd = usd, lbp = lbp)
+        }
+        val loose = ledger.entries.filter { it.kind == EntryKind.DEBT && it.category.isBlank() }
+        if (loose.isNotEmpty()) {
+            reports += CategoryReport(
+                name = "",
+                count = loose.size,
+                usd = loose.filter { it.currency == Currency.USD }.sumOf { it.amount },
+                lbp = loose.filter { it.currency == Currency.LBP }.sumOf { it.amount }
+            )
+        }
+        return reports
     }
 
     fun chooseTheme(mode: ThemeMode) {
@@ -266,3 +360,12 @@ class QaydState(val store: Store) {
         return true
     }
 }
+
+
+/** One line of the category report: a category, how many debts, and what they come to. */
+data class CategoryReport(
+    val name: String,
+    val count: Int,
+    val usd: Long,
+    val lbp: Long
+)

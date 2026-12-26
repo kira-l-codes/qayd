@@ -41,6 +41,44 @@ object Balances {
         )
     }
 
+    /**
+     * The customers who promised a day and let it pass while still owing something. A promise lives
+     * on the customer's own record; the money is what those customers still owe, counted apart in
+     * each currency.
+     */
+    data class Overdue(
+        val customers: List<Customer>,
+        val usd: Long,
+        val lbp: Long
+    ) {
+        val count: Int get() = customers.size
+        val isEmpty: Boolean get() = customers.isEmpty()
+    }
+
+    fun overdue(customers: List<Customer>, entries: List<Entry>, today: String): Overdue {
+        val late = ArrayList<Customer>()
+        var usd = 0L
+        var lbp = 0L
+        for (customer in customers) {
+            val promise = customer.promiseDate
+            if (promise.isBlank() || promise >= today) continue
+            val balance = balance(customer.id, entries)
+            if (balance.usd <= 0L && balance.lbp <= 0L) continue
+            late += customer
+            if (balance.usd > 0L) usd += balance.usd
+            if (balance.lbp > 0L) lbp += balance.lbp
+        }
+        // The longest wait first: that is the one to chase.
+        return Overdue(late.sortedBy { it.promiseDate }, usd = usd, lbp = lbp)
+    }
+
+    /** How many days past his promise a customer is, or 0 when he is not late. */
+    fun daysLate(promiseDate: String, today: String): Long {
+        val promise = QDate.parse(promiseDate) ?: return 0L
+        val now = QDate.parse(today) ?: return 0L
+        return java.time.temporal.ChronoUnit.DAYS.between(promise, now).coerceAtLeast(0L)
+    }
+
     /** The whole file: the two totals, and how many customers still owe something. */
     fun totals(customers: List<Customer>, entries: List<Entry>): Totals {
         var usd = 0L
