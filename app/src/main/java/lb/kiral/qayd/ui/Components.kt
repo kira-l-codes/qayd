@@ -142,8 +142,10 @@ fun GlassHeader(
     trailing: @Composable (RowScope.() -> Unit)? = null
 ) {
     val colors = Qayd.colors
+    val solid = if (colors.light) 1f else 0.94f
+    val resting = if (colors.light) 0.9f else 0.66f
     val alpha by animateFloatAsState(
-        targetValue = if (scrolled) 0.94f else 0.66f,
+        targetValue = if (scrolled) solid else resting,
         animationSpec = Motion.enter,
         label = "glass"
     )
@@ -163,7 +165,7 @@ fun GlassHeader(
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(72.dp)
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -176,9 +178,9 @@ fun GlassHeader(
                 Spacer(Modifier.width(8.dp))
                 RoundIconButton(Icons.Rounded.Close, "إغلاق البحث", onSearchToggle)
             } else {
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                     Row(verticalAlignment = Alignment.Bottom) {
-                        Text(title, style = Type.headline, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(title, style = Type.headline, color = colors.text, maxLines = 1, overflow = TextOverflow.Visible)
                         if (showMintDot) {
                             Spacer(Modifier.width(3.dp))
                             Box(
@@ -191,7 +193,13 @@ fun GlassHeader(
                         }
                     }
                     if (subtitle != null) {
-                        Text(subtitle, style = Type.small, color = colors.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            subtitle,
+                            style = Type.small.copy(lineHeight = 16.sp),
+                            color = colors.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Visible
+                        )
                     }
                 }
                 if (trailing != null) {
@@ -206,6 +214,20 @@ fun GlassHeader(
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline))
+        // A soft edge under the band, so it reads as a surface lying over the list and not a cut.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.Black.copy(alpha = if (colors.light) 0.06f else 0.22f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
     }
 }
 

@@ -120,7 +120,7 @@ fun DebtsFileScreen(state: QaydState) {
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = statusTop + 78.dp,
+                top = statusTop + 94.dp,
                 bottom = 150.dp
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -281,7 +281,7 @@ fun CustomerScreen(state: QaydState, customerId: String) {
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = statusTop + 78.dp,
+                top = statusTop + 94.dp,
                 bottom = 150.dp
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -304,24 +304,20 @@ fun CustomerScreen(state: QaydState, customerId: String) {
                     )
                 }
             }
-            if (customer.phone.isNotBlank() || customer.notes.isNotBlank()) {
-                item(key = "contact") {
-                    Column(
-                        Modifier
+            // The phone is already the line under his name in the header; this card is only the notes.
+            if (customer.notes.isNotBlank()) {
+                item(key = "notes") {
+                    Text(
+                        customer.notes,
+                        style = Type.body,
+                        color = colors.muted,
+                        modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(20.dp))
                             .background(colors.surface)
                             .border(1.dp, colors.hairline, RoundedCornerShape(20.dp))
                             .padding(14.dp)
-                    ) {
-                        if (customer.phone.isNotBlank()) {
-                            Text(customer.phone, style = Type.body.copy(fontWeight = FontWeight.Bold), color = colors.text)
-                        }
-                        if (customer.notes.isNotBlank()) {
-                            if (customer.phone.isNotBlank()) Spacer(Modifier.height(4.dp))
-                            Text(customer.notes, style = Type.body, color = colors.muted)
-                        }
-                    }
+                    )
                 }
             }
             item(key = "label") {
