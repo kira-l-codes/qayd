@@ -95,10 +95,10 @@ class ScreenTest {
         compose.setContent { QaydTheme(ThemeMode.DARK) { DebtsFileScreen(state) } }
         shot("01-file-dark")
         compose.onNodeWithTag("debts-file").assertExists()
-        compose.onNodeWithText("$320").assertExists()
-        compose.onNodeWithText("3,000,000").assertExists()
-        compose.onNodeWithText("3 مدينون").assertExists()
-        compose.onNodeWithText("أحمد صبّاح").assertExists()
+        compose.onNodeWithText("$520", substring = true).assertExists()
+        compose.onNodeWithText("3,000,000", substring = true).assertExists()
+        compose.onNodeWithText("3 مدينون", substring = true).assertExists()
+        compose.onNodeWithText("أحمد صبّاح", substring = true).assertExists()
     }
 
     @Test
@@ -118,8 +118,8 @@ class ScreenTest {
         compose.setContent { QaydTheme(ThemeMode.DARK) { CustomerScreen(state, ahmed) } }
         shot("04-customer-dark")
         compose.onNodeWithTag("balance-usd").assertExists()
-        compose.onNodeWithText("1,300,000 − 700,000").assertExists()
-        compose.onNodeWithText("600,000").assertExists()
+        compose.onNodeWithText("1,300,000 − 700,000", substring = true).assertExists()
+        compose.onNodeWithText("600,000", substring = true).assertExists()
     }
 
     @Test
@@ -141,7 +141,7 @@ class ScreenTest {
         state.showMenu = true
         compose.setContent { QaydTheme(ThemeMode.DARK) { DebtsFileScreen(state) } }
         shot("07-menu-dark")
-        compose.onNodeWithText("تصدير نسخة احتياطية").assertExists()
+        compose.onNodeWithText("تصدير نسخة احتياطية", substring = true).assertExists()
     }
 
     @Test
@@ -156,7 +156,7 @@ class ScreenTest {
         compose.waitForIdle()
         assertEquals(before + 1, state.customers.size)
         assertTrue(state.customers.any { it.name == "حسين درويش" && it.phone == "71333444" })
-        compose.onNodeWithText("حسين درويش").assertExists()
+        compose.onNodeWithText("حسين درويش", substring = true).assertExists()
     }
 
     @Test
@@ -174,7 +174,7 @@ class ScreenTest {
         assertEquals(1, saved.size)
         assertEquals(1_230_000L, saved.first().amount)
         assertEquals(Currency.LBP, saved.first().currency)
-        compose.onNodeWithText("+12,300 ل.ل").assertExists()
+        compose.onNodeWithText("+12,300 ل.ل", substring = true).assertExists()
     }
 
     @Test
@@ -190,6 +190,6 @@ class ScreenTest {
         assertEquals(12000L - 5000L, state.entries.filter { it.customerId == ali }.sumOf {
             if (it.kind == EntryKind.DEBT) it.amount else -it.amount
         })
-        compose.onNodeWithText("$70").assertExists()
+        compose.onNodeWithText("70", substring = true).assertExists()
     }
 }

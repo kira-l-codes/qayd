@@ -351,6 +351,7 @@ fun CustomerScreen(state: QaydState, customerId: String) {
             scrolled = scrolled,
             onBack = { state.back() },
             onMenu = { state.showCustomerMenu = true },
+            showSearch = false,
             showMintDot = false,
             modifier = Modifier.align(Alignment.TopCenter)
         )
@@ -399,7 +400,7 @@ fun CustomerScreen(state: QaydState, customerId: String) {
             onDismiss = { state.actionsForEntry = null }
         ) {
             Text(
-                Money.display(entry.amount, entry.currency) + " · " + QDate.format(entry.date),
+                Money.ltr(Money.display(entry.amount, entry.currency)) + " · " + QDate.format(entry.date),
                 style = Type.title,
                 color = colors.text
             )
@@ -482,6 +483,7 @@ fun EntryFormScreen(state: QaydState, route: Route.Form) {
             title = if (editing != null) "تعديل" else if (isDebt) "دين جديد" else "دفعة جديدة",
             subtitle = customer?.name,
             onBack = { state.back() },
+            showSearch = false,
             showMintDot = false
         )
         Column(
@@ -494,7 +496,7 @@ fun EntryFormScreen(state: QaydState, route: Route.Form) {
             Text("المبلغ", style = Type.small, color = colors.muted)
             Spacer(Modifier.height(4.dp))
             Text(
-                if (input.isEmpty()) "0" else Money.formatInput(input),
+                if (input.isEmpty()) "0" else Money.ltr(Money.formatInput(input)),
                 style = Type.hero,
                 color = if (currency == Currency.USD) colors.mint else colors.sand,
                 maxLines = 1,
@@ -528,8 +530,9 @@ fun EntryFormScreen(state: QaydState, route: Route.Form) {
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it },
-                placeholder = { Text("ملاحظة (اختياري)", style = Type.body, color = colors.faint) },
+                placeholder = { Text("ملاحظة (اختياري)", style = Type.body.copy(lineHeight = 20.sp), color = colors.faint) },
                 singleLine = true,
+                textStyle = Type.body.copy(lineHeight = 20.sp),
                 shape = RoundedCornerShape(16.dp),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -690,6 +693,7 @@ private fun SheetField(
         onValueChange = onValue,
         label = { Text(label, style = Type.small) },
         singleLine = true,
+        textStyle = Type.body.copy(lineHeight = 20.sp),
         shape = RoundedCornerShape(16.dp),
         keyboardOptions = KeyboardOptions(
             keyboardType = if (numeric) KeyboardType.Phone else KeyboardType.Text

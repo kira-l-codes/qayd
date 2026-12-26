@@ -76,6 +76,12 @@ object Money {
         return if (fraction != null) "$grouped.$fraction" else grouped
     }
 
+    /**
+     * An amount keeps its own left-to-right order inside an Arabic line: without this the minus of
+     * "500 − 100" and the sign of a payment land on the wrong side of the number.
+     */
+    fun ltr(text: String): String = "\u2066" + text + "\u2069"
+
     /** The plain digits an edit screen starts from, e.g. 130000000 -> "1300000". */
     fun editText(amount: Long): String {
         val whole = amount / SCALE

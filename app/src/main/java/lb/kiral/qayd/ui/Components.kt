@@ -60,6 +60,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -72,11 +73,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -133,6 +136,7 @@ fun GlassHeader(
     onQueryChange: (String) -> Unit = {},
     onSearchToggle: () -> Unit = {},
     onMenu: (() -> Unit)? = null,
+    showSearch: Boolean = true,
     showMintDot: Boolean = true,
     trailing: @Composable (RowScope.() -> Unit)? = null
 ) {
@@ -192,7 +196,7 @@ fun GlassHeader(
                 if (trailing != null) {
                     trailing()
                 } else {
-                    RoundIconButton(Icons.Rounded.Search, "بحث", onSearchToggle)
+                    if (showSearch) RoundIconButton(Icons.Rounded.Search, "بحث", onSearchToggle)
                     if (onMenu != null) {
                         Spacer(Modifier.width(4.dp))
                         RoundIconButton(Icons.Rounded.MoreVert, "المزيد", onMenu)
@@ -338,7 +342,7 @@ fun TotalsCard(
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            Money.display(totals.usd, Currency.USD),
+            Money.ltr(Money.display(totals.usd, Currency.USD)),
             style = Type.hero,
             color = colors.mint,
             maxLines = 1,
@@ -347,7 +351,7 @@ fun TotalsCard(
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                Money.format(totals.lbp, Currency.LBP),
+                Money.ltr(Money.format(totals.lbp, Currency.LBP)),
                 style = Type.display,
                 color = colors.sand,
                 maxLines = 1,
@@ -431,13 +435,13 @@ fun CustomerRow(
         Spacer(Modifier.width(10.dp))
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                Money.display(balance.usd, Currency.USD),
+                Money.ltr(Money.display(balance.usd, Currency.USD)),
                 style = Type.amount,
                 color = if (balance.usd != 0L) colors.mint else colors.faint
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                Money.display(balance.lbp, Currency.LBP),
+                Money.ltr(Money.display(balance.lbp, Currency.LBP)),
                 style = Type.amountSmall,
                 color = if (balance.lbp != 0L) colors.sand else colors.faint
             )
@@ -488,7 +492,7 @@ fun BalanceTile(
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            Money.format(net, currency),
+            Money.ltr(Money.format(net, currency)),
             style = Type.display.copy(fontSize = 26.sp, lineHeight = 32.sp),
             color = when {
                 net < 0 -> colors.danger
@@ -500,7 +504,7 @@ fun BalanceTile(
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            "${Money.format(debts, currency)} − ${Money.format(payments, currency)}",
+            Money.ltr("${Money.format(debts, currency)} − ${Money.format(payments, currency)}"),
             style = Type.small,
             color = colors.faint,
             maxLines = 1,
@@ -557,7 +561,7 @@ fun EntryRow(
         }
         Spacer(Modifier.width(8.dp))
         Text(
-            (if (isPayment) "−" else "+") + Money.display(entry.amount, entry.currency),
+            Money.ltr((if (isPayment) "−" else "+") + Money.display(entry.amount, entry.currency)),
             style = Type.amount,
             color = if (isPayment) colors.mint else colors.text
         )
@@ -579,6 +583,7 @@ fun Keypad(onKey: (String) -> Unit, onBackspace: () -> Unit, modifier: Modifier 
         listOf("7", "8", "9"),
         listOf(".", "0", "00")
     )
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             rows.forEach { row ->
@@ -605,6 +610,7 @@ fun Keypad(onKey: (String) -> Unit, onBackspace: () -> Unit, modifier: Modifier 
                 Icon(Icons.Rounded.Backspace, "حذف", tint = colors.muted, modifier = Modifier.size(22.dp))
             }
         }
+    }
     }
 }
 
