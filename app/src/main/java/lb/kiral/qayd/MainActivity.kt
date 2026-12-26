@@ -1,0 +1,94 @@
+package lb.kiral.qayd
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import lb.kiral.qayd.data.Store
+import lb.kiral.qayd.ui.AppBackground
+import lb.kiral.qayd.ui.CustomerScreen
+import lb.kiral.qayd.ui.DebtsFileScreen
+import lb.kiral.qayd.ui.EntryFormScreen
+import lb.kiral.qayd.ui.Motion
+import lb.kiral.qayd.ui.QaydTheme
+import lb.kiral.qayd.ui.ToastLine
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val state = QaydState(Store(filesDir))
+        state.load()
+        setContent { QaydApp(state) }
+    }
+}
+
+/**
+ * The whole app: one route at a time, the file behind it, and the update check that runs on every
+ * open so a newer build is offered without him going back to GitHub.
+ */
+@Composable
+fun QaydApp(state: QaydState, checkForUpdates: Boolean = true) {
+    QaydTheme(state.theme) {
+        BackHandler(enabled = state.route !is Route.Home) { state.back() }
+
+        if (checkForUpdates) {
+            LaunchedEffect(Unit) { state.refreshUpdate() }
+        }
+
+        AppBackground {
+            AnimatedContent(
+                targetState = state.route,
+                transitionSpec = { screenTransition(initialState.depth, targetState.depth) },
+                label = "screen"
+            ) { route ->
+                when (route) {
+                    is Route.Home -> DebtsFileScreen(state)
+                    is Route.Customer -> CustomerScreen(state, route.id)
+                    is Route.Form -> EntryFormScreen(state, route)
+                }
+            }
+
+            ToastLine(
+                message = state.message,
+                onGone = { state.message = null },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(top = 70.dp, start = 16.dp, end = 16.dp)
+            )
+        }
+    }
+}
+
+/** Deeper screens come in from the start edge and leave towards it; going back reverses the motion. */
+private fun screenTransition(fromDepth: Int, toDepth: Int): ContentTransform {
+    val spring = spring<IntOffset>(stiffness = 420f, dampingRatio = 0.88f)
+    val forward = toDepth >= fromDepth
+    return if (forward) {
+        (slideInHorizontally(animationSpec = spring) { -it / 5 } + fadeIn(animationSpec = Motion.enter)) togetherWith
+            (fadeOut(animationSpec = Motion.exit) + slideOutHorizontally(animationSpec = spring) { it / 9 })
+    } else {
+        (slideInHorizontally(animationSpec = spring) { it / 5 } + fadeIn(animationSpec = Motion.enter)) togetherWith
+            (fadeOut(animationSpec = Motion.exit) + slideOutHorizontally(animationSpec = spring) { -it / 9 })
+    }
+}

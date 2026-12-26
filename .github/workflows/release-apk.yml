@@ -1,0 +1,136 @@
+name: Release APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  # The normal way to ship: run this by hand with the version to build. Nothing is visible on the
+  # releases page until the APK is built, uploaded and verified.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Version to build and publish, e.g. v1.0.0"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Signed release APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Android SDK packages
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          SDKM="$(command -v sdkmanager || true)"
+          if [ -z "$SDKM" ]; then
+            SDKM="$(ls -d "$SDK"/cmdline-tools/*/bin/sdkmanager | head -1)"
+          fi
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          "$SDKM" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      # The signing key is base64 in a secret and written to the runner's temp dir, never the repo.
+      - name: Prepare signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
+            echo "::error::KEYSTORE_BASE64 secret is missing"; exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/keys/release.jks"
+          {
+            echo "storeFile=$RUNNER_TEMP/keys/release.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > "$RUNNER_TEMP/keys/keystore.properties"
+          chmod 600 "$RUNNER_TEMP/keys/keystore.properties"
+          echo "QAYD_KEYSTORE_PROPERTIES=$RUNNER_TEMP/keys/keystore.properties" >> "$GITHUB_ENV"
+
+      - name: Resolve the version
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "TAG=${{ inputs.tag }}" >> "$GITHUB_ENV"
+          else
+            echo "TAG=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
+          fi
+
+      # Nothing is published from a build whose tests did not pass.
+      - name: Unit tests and screen tests
+        run: gradle :app:testDebugUnitTest --console=plain --stacktrace
+
+      - name: Build the signed release APK
+        run: gradle :app:assembleRelease -PappVersionName="${TAG#v}" --console=plain --stacktrace
+
+      - name: Verify the artifact
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          ls -l "$APK"
+          AAPT="$(ls -d "${ANDROID_SDK_ROOT}"/build-tools/*/aapt2 | head -1)"
+          "$AAPT" dump badging "$APK" | head -3
+          echo "### Release APK" >> "$GITHUB_STEP_SUMMARY"
+          echo "app-release.apk ($(du -h "$APK" | cut -f1))" >> "$GITHUB_STEP_SUMMARY"
+
+      # The order matters more than the speed. The release is created as a DRAFT, the APK is attached
+      # to it, and only then is it published: a published release with no APK is worse than a late
+      # one, because the shopkeeper can open it and find nothing to install.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cp app/build/outputs/apk/release/app-release.apk "qayd-${TAG}.apk"
+          SHA="$(git rev-parse HEAD)"
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" \
+            -f sha="$SHA" -F force=true > /dev/null 2>&1 \
+            || gh api "repos/${GITHUB_REPOSITORY}/git/refs" \
+                 -f ref="refs/tags/${TAG}" -f sha="$SHA" > /dev/null 2>&1 || true
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release edit "$TAG" --draft
+          else
+            gh release create "$TAG" --draft \
+              --title "قيد $TAG" \
+              --notes "نسخة موقّعة. ثبّتها فوق النسخة السابقة، والبيانات على الهاتف تبقى كما هي."
+          fi
+          gh release upload "$TAG" "qayd-${TAG}.apk" --clobber
+          gh release edit "$TAG" --draft=false
+
+      # A failed build leaves nothing behind: no tag, no empty release to open.
+      - name: Leave nothing behind when the build fails
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${{ env.TAG }}"
+          [ -n "$TAG" ] || exit 0
+          gh release delete "$TAG" --yes --cleanup-tag || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-release
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error

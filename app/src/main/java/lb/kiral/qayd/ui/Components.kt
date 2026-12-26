@@ -1,0 +1,938 @@
+@file:OptIn(ExperimentalFoundationApi::class)
+
+package lb.kiral.qayd.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Backspace
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import lb.kiral.qayd.Currency
+import lb.kiral.qayd.Customer
+import lb.kiral.qayd.Entry
+import lb.kiral.qayd.EntryKind
+import lb.kiral.qayd.Ledger
+import lb.kiral.qayd.Money
+import lb.kiral.qayd.QDate
+import java.time.LocalDate
+import java.time.YearMonth
+
+// --------------------------------------------------------------------------- background
+
+/** The room the app sits in: near-black, with one soft mint light behind the top of the file. */
+@Composable
+fun AppBackground(content: @Composable BoxScope.() -> Unit) {
+    val colors = Qayd.colors
+    Box(Modifier.fillMaxSize().background(colors.bg)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(340.dp)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(colors.glow, Color.Transparent),
+                        radius = 900f
+                    )
+                )
+        )
+        content()
+    }
+}
+
+// --------------------------------------------------------------------------- header
+
+/**
+ * The glass bar at the top of a screen: the app's name (or the customer's), a search that opens in
+ * place, and one overflow. It sits over the list rather than above it, so the file runs on under it
+ * and the bar deepens as soon as anything has scrolled beneath.
+ */
+@Composable
+fun GlassHeader(
+    title: String,
+    subtitle: String? = null,
+    scrolled: Boolean = false,
+    onBack: (() -> Unit)? = null,
+    searchOpen: Boolean = false,
+    query: String = "",
+    queryPlaceholder: String = "ابحث عن زبون",
+    onQueryChange: (String) -> Unit = {},
+    onSearchToggle: () -> Unit = {},
+    onMenu: (() -> Unit)? = null,
+    showMintDot: Boolean = true,
+    trailing: @Composable (RowScope.() -> Unit)? = null
+) {
+    val colors = Qayd.colors
+    val alpha by animateFloatAsState(
+        targetValue = if (scrolled) 0.94f else 0.66f,
+        animationSpec = Motion.enter,
+        label = "glass"
+    )
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        colors.glass.copy(alpha = alpha),
+                        colors.glass.copy(alpha = alpha * 0.82f)
+                    )
+                )
+            )
+            .windowInsetsPadding(WindowInsets.statusBars)
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onBack != null) {
+                RoundIconButton(Icons.Rounded.ArrowBack, "رجوع", onBack)
+                Spacer(Modifier.width(8.dp))
+            }
+            if (searchOpen) {
+                SearchField(query, queryPlaceholder, onQueryChange, Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                RoundIconButton(Icons.Rounded.Close, "إغلاق البحث", onSearchToggle)
+            } else {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(title, style = Type.headline, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (showMintDot) {
+                            Spacer(Modifier.width(3.dp))
+                            Box(
+                                Modifier
+                                    .padding(bottom = 5.dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.mint)
+                            )
+                        }
+                    }
+                    if (subtitle != null) {
+                        Text(subtitle, style = Type.small, color = colors.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (trailing != null) {
+                    trailing()
+                } else {
+                    RoundIconButton(Icons.Rounded.Search, "بحث", onSearchToggle)
+                    if (onMenu != null) {
+                        Spacer(Modifier.width(4.dp))
+                        RoundIconButton(Icons.Rounded.MoreVert, "المزيد", onMenu)
+                    }
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline))
+    }
+}
+
+@Composable
+private fun SearchField(query: String, placeholder: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    val colors = Qayd.colors
+    Row(
+        modifier
+            .height(44.dp)
+            .clip(CircleShape)
+            .background(colors.surfaceHigh)
+            .border(1.dp, colors.hairline, CircleShape)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Rounded.Search, null, tint = colors.faint, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f)) {
+            if (query.isEmpty()) {
+                Text(placeholder, style = Type.body, color = colors.faint, maxLines = 1)
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = Type.body.copy(color = colors.text),
+                cursorBrush = Brush.verticalGradient(listOf(colors.mint, colors.mint)),
+                keyboardOptions = KeyboardOptions.Default,
+                keyboardActions = KeyboardActions.Default,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("search-field")
+            )
+        }
+    }
+}
+
+@Composable
+fun RoundIconButton(icon: ImageVector, description: String, onClick: () -> Unit, tint: Color? = null) {
+    val colors = Qayd.colors
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        Modifier
+            .size(44.dp)
+            .pressScale(interaction)
+            .clip(CircleShape)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, description, tint = tint ?: colors.muted, modifier = Modifier.size(22.dp))
+    }
+}
+
+// --------------------------------------------------------------------------- pills and buttons
+
+/** The app's action: a floating mint pill, never a bar glued to the bottom of the screen. */
+@Composable
+fun PillButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    filled: Boolean = true,
+    testTag: String? = null
+) {
+    val colors = Qayd.colors
+    val interaction = remember { MutableInteractionSource() }
+    val shaped = CircleShape
+    Surface(
+        modifier = modifier
+            .pressScale(interaction)
+            .clip(shaped)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
+        shape = shaped,
+        color = if (filled) colors.mint else colors.surfaceHigh,
+        contentColor = if (filled) colors.mintInk else colors.text,
+        border = if (filled) null else BorderStroke(1.dp, colors.hairline),
+        shadowElevation = if (filled) 14.dp else 0.dp
+    ) {
+        Row(
+            Modifier.padding(horizontal = 22.dp, vertical = 15.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (icon != null) {
+                Icon(icon, null, modifier = Modifier.size(19.dp))
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(text, style = Type.label, fontSize = 15.sp)
+        }
+    }
+}
+
+/** A small tag for a currency, used where the figures have to stay readable. */
+@Composable
+fun CurrencyTag(currency: Currency, modifier: Modifier = Modifier) {
+    val colors = Qayd.colors
+    Box(
+        modifier
+            .clip(CircleShape)
+            .background(colors.mintSoft)
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+    ) {
+        Text(
+            currency.tag,
+            style = Type.small,
+            color = if (currency == Currency.USD) colors.mint else colors.sand
+        )
+    }
+}
+
+// --------------------------------------------------------------------------- the file
+
+/** The one card the shopkeeper reads first: what he is owed, in dollars as the hero and lira under it. */
+@Composable
+fun TotalsCard(
+    totals: Ledger.Totals,
+    lastExportAt: Long,
+    onExport: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = Qayd.colors
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(Brush.verticalGradient(listOf(colors.surfaceHigh, colors.surface)))
+            .border(1.dp, colors.hairline, RoundedCornerShape(28.dp))
+            .padding(20.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("المجموع الكلي", style = Type.label, color = colors.muted)
+            Spacer(Modifier.weight(1f))
+            OwingBadge(totals.owing)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            Money.display(totals.usd, Currency.USD),
+            style = Type.hero,
+            color = colors.mint,
+            maxLines = 1,
+            modifier = Modifier.testTag("total-usd")
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                Money.format(totals.lbp, Currency.LBP),
+                style = Type.display,
+                color = colors.sand,
+                maxLines = 1,
+                modifier = Modifier.testTag("total-lbp")
+            )
+            Spacer(Modifier.width(8.dp))
+            CurrencyTag(Currency.LBP)
+        }
+        Spacer(Modifier.height(16.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline))
+        Spacer(Modifier.height(12.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onExport)
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Rounded.Download, null, tint = colors.faint, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                if (lastExportAt > 0L) "آخر نسخة احتياطية: ${QDate.stamp(lastExportAt)}" else "لم تصدّر نسخة احتياطية بعد",
+                style = Type.small,
+                color = colors.faint
+            )
+            Spacer(Modifier.weight(1f))
+            Text("تصدير", style = Type.small, color = colors.mint)
+        }
+    }
+}
+
+@Composable
+private fun OwingBadge(count: Int) {
+    val colors = Qayd.colors
+    Box(
+        Modifier
+            .clip(CircleShape)
+            .background(if (count > 0) colors.mintSoft else colors.surfaceHigh)
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+    ) {
+        Text(
+            if (count == 0) "لا ديون" else "$count مدينون",
+            style = Type.small,
+            color = if (count > 0) colors.mint else colors.faint
+        )
+    }
+}
+
+/** One line of the file: who, how much in each currency, and when his last debt was written. */
+@Composable
+fun CustomerRow(
+    customer: Customer,
+    balance: Ledger.CustomerBalance,
+    lastDebtDate: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = Qayd.colors
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier
+            .fillMaxWidth()
+            .pressScale(interaction, pressed = 0.985f)
+            .clip(RoundedCornerShape(22.dp))
+            .background(colors.surface)
+            .border(1.dp, colors.hairline, RoundedCornerShape(22.dp))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(customer.name, style = Type.row, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                if (lastDebtDate != null) "آخر دين ${QDate.format(lastDebtDate)}" else "لا دين بعد",
+                style = Type.small,
+                color = colors.faint
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                Money.display(balance.usd, Currency.USD),
+                style = Type.amount,
+                color = if (balance.usd != 0L) colors.mint else colors.faint
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                Money.display(balance.lbp, Currency.LBP),
+                style = Type.amountSmall,
+                color = if (balance.lbp != 0L) colors.sand else colors.faint
+            )
+        }
+    }
+}
+
+@Composable
+fun EmptyState(title: String, hint: String, modifier: Modifier = Modifier) {
+    val colors = Qayd.colors
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(colors.surface)
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(title, style = Type.title, color = colors.text, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        Text(hint, style = Type.body, color = colors.faint, textAlign = TextAlign.Center)
+    }
+}
+
+// --------------------------------------------------------------------------- one customer
+
+/** A currency's net figure, with the sum it came from written under it in small type. */
+@Composable
+fun BalanceTile(
+    currency: Currency,
+    net: Long,
+    debts: Long,
+    payments: Long,
+    modifier: Modifier = Modifier
+) {
+    val colors = Qayd.colors
+    Column(
+        modifier
+            .clip(RoundedCornerShape(24.dp))
+            .background(colors.surface)
+            .border(1.dp, colors.hairline, RoundedCornerShape(24.dp))
+            .padding(14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(currency.titleAr, style = Type.small, color = colors.muted)
+            Spacer(Modifier.width(6.dp))
+            CurrencyTag(currency)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            Money.format(net, currency),
+            style = Type.display.copy(fontSize = 26.sp, lineHeight = 32.sp),
+            color = when {
+                net < 0 -> colors.danger
+                currency == Currency.USD -> colors.mint
+                else -> colors.sand
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "${Money.format(debts, currency)} − ${Money.format(payments, currency)}",
+            style = Type.small,
+            color = colors.faint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/** A debt or a payment in the customer's one timeline. Payments are the mint rows that come down. */
+@Composable
+fun EntryRow(
+    entry: Entry,
+    onClick: () -> Unit,
+    onLongPress: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = Qayd.colors
+    val isPayment = entry.kind == EntryKind.PAYMENT
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (isPayment) colors.mintSoft else colors.surface)
+            .border(1.dp, if (isPayment) Color.Transparent else colors.hairline, RoundedCornerShape(20.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongPress)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(if (isPayment) colors.mint.copy(alpha = 0.18f) else colors.surfaceHigh),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                if (isPayment) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
+                null,
+                tint = if (isPayment) colors.mint else colors.muted,
+                modifier = Modifier.size(17.dp)
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                entry.note.ifBlank { if (isPayment) "دفعة" else "دين" },
+                style = Type.body.copy(fontWeight = FontWeight.Bold),
+                color = colors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(QDate.format(entry.date), style = Type.small, color = colors.faint)
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            (if (isPayment) "−" else "+") + Money.display(entry.amount, entry.currency),
+            style = Type.amount,
+            color = if (isPayment) colors.mint else colors.text
+        )
+    }
+}
+
+// --------------------------------------------------------------------------- keypad
+
+/**
+ * The app's own number pad, always open under the amount: no phone keyboard for money, and a 00 key
+ * because the lira is counted in hundreds of thousands.
+ */
+@Composable
+fun Keypad(onKey: (String) -> Unit, onBackspace: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = Qayd.colors
+    val rows = listOf(
+        listOf("1", "2", "3"),
+        listOf("4", "5", "6"),
+        listOf("7", "8", "9"),
+        listOf(".", "0", "00")
+    )
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            rows.forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { key ->
+                        KeypadKey(key, Modifier.weight(1f)) { onKey(key) }
+                    }
+                }
+            }
+        }
+        Column(Modifier.width(64.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val interaction = remember { MutableInteractionSource() }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(248.dp)
+                    .pressScale(interaction)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(colors.surfaceHigh)
+                    .clickable(interactionSource = interaction, indication = null, onClick = onBackspace)
+                    .testTag("keypad-backspace"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Backspace, "حذف", tint = colors.muted, modifier = Modifier.size(22.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeypadKey(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val colors = Qayd.colors
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier
+            .height(56.dp)
+            .pressScale(interaction)
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.surfaceHigh)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .testTag("key-$label"),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, style = Type.keypad, color = colors.text)
+    }
+}
+
+// --------------------------------------------------------------------------- overlays
+
+/** A sheet that rises from the bottom edge over a dimmed screen. */
+@Composable
+fun OverlaySheet(
+    title: String,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val colors = Qayd.colors
+    val swallow = remember { MutableInteractionSource() }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = if (colors.light) 0.35f else 0.6f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
+                .background(colors.surface)
+                .clickable(interactionSource = swallow, indication = null) {}
+                .padding(20.dp)
+                .padding(bottom = 12.dp)
+        ) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(42.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(colors.hairline)
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = Type.title, color = colors.text)
+                Spacer(Modifier.weight(1f))
+                RoundIconButton(Icons.Rounded.Close, "إغلاق", onDismiss)
+            }
+            Spacer(Modifier.height(6.dp))
+            content()
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+/** A plain row of an overlay: an icon, a label, and an optional trailing value. */
+@Composable
+fun SheetAction(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    value: String? = null,
+    tint: Color? = null,
+    modifier: Modifier = Modifier
+) {
+    val colors = Qayd.colors
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = tint ?: colors.muted, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(label, style = Type.body, color = tint ?: colors.text, modifier = Modifier.weight(1f))
+        if (value != null) {
+            Text(value, style = Type.small, color = colors.faint)
+        }
+    }
+}
+
+/** Yes or no, in the app's own shape, for the two things that cannot be undone. */
+@Composable
+fun ConfirmSheet(
+    title: String,
+    body: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = Qayd.colors
+    OverlaySheet(title = title, onDismiss = onDismiss) {
+        Text(body, style = Type.body, color = colors.muted)
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PillButton("إلغاء", onClick = onDismiss, modifier = Modifier.weight(1f), filled = false)
+            DangerPillButton(confirmLabel, onClick = onConfirm, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+/** A short line at the top of the screen that says what just happened, then goes away. */
+@Composable
+fun ToastLine(message: String?, onGone: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = Qayd.colors
+    AnimatedVisibility(
+        visible = message != null,
+        enter = fadeIn(animationSpec = Motion.enter) + expandVertically(animationSpec = Motion.enter),
+        exit = fadeOut(animationSpec = Motion.exit) + shrinkVertically(animationSpec = Motion.exit),
+        modifier = modifier
+    ) {
+        if (message != null) {
+            LaunchedEffect(message) {
+                delay(2600)
+                onGone()
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(CircleShape)
+                    .background(colors.surfaceHigh)
+                    .border(1.dp, colors.hairline, CircleShape)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .testTag("toast"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Check, null, tint = colors.mint, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(message, style = Type.label, color = colors.text)
+            }
+        }
+    }
+}
+
+// --------------------------------------------------------------------------- date picker
+
+/**
+ * The date, picked from the app's own calendar. Numbers only, one tap to choose, no confirm button:
+ * the shopkeeper never has to remember a month's name.
+ */
+@Composable
+fun DatePickerSheet(
+    initialIso: String,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = Qayd.colors
+    val initial = QDate.parse(initialIso) ?: LocalDate.now()
+    var year by remember { mutableIntStateOf(initial.year) }
+    var month by remember { mutableIntStateOf(initial.monthValue) }
+    val selected = QDate.parse(initialIso)
+    val today = LocalDate.now()
+
+    OverlaySheet(title = "التاريخ", onDismiss = onDismiss) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            RoundIconButton(Icons.Rounded.KeyboardArrowRight, "الشهر السابق", {
+                if (month == 1) {
+                    month = 12
+                    year -= 1
+                } else {
+                    month -= 1
+                }
+            })
+            Text(
+                "${month.toString().padStart(2, '0')}/$year",
+                style = Type.title,
+                color = colors.text,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp)
+                    .testTag("calendar-month")
+            )
+            RoundIconButton(Icons.Rounded.KeyboardArrowLeft, "الشهر التالي", {
+                if (month == 12) {
+                    month = 1
+                    year += 1
+                } else {
+                    month += 1
+                }
+            })
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth()) {
+            listOf("ح", "ن", "ث", "ر", "خ", "ج", "س").forEach { day ->
+                Text(
+                    day,
+                    style = Type.small,
+                    color = colors.faint,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        val firstDay = LocalDate.of(year, month, 1)
+        val leading = firstDay.dayOfWeek.value % 7
+        val length = YearMonth.of(year, month).lengthOfMonth()
+        val cells = ArrayList<Int?>()
+        repeat(leading) { cells.add(null) }
+        for (day in 1..length) cells.add(day)
+        while (cells.size % 7 != 0) cells.add(null)
+
+        var index = 0
+        while (index < cells.size) {
+            Row(Modifier.fillMaxWidth()) {
+                for (column in 0 until 7) {
+                    val day = cells.getOrNull(index)
+                    index++
+                    Box(Modifier.weight(1f).height(42.dp), contentAlignment = Alignment.Center) {
+                        if (day != null) {
+                            val iso = QDate.iso(year, month, day)
+                            val isSelected = selected != null &&
+                                selected.year == year && selected.monthValue == month && selected.dayOfMonth == day
+                            val isToday = today.year == year && today.monthValue == month && today.dayOfMonth == day
+                            Box(
+                                Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            isSelected -> colors.mint
+                                            isToday -> colors.mintSoft
+                                            else -> Color.Transparent
+                                        }
+                                    )
+                                    .clickable { onPick(iso) }
+                                    .testTag("day-$day"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    day.toString(),
+                                    style = Type.body.copy(fontWeight = FontWeight.Bold),
+                                    color = if (isSelected) colors.mintInk else colors.text
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            PillButton("اليوم", onClick = { onPick(today.toString()) }, filled = false)
+        }
+    }
+}
+
+// --------------------------------------------------------------------------- update
+
+/** The one card that offers a newer build of the app itself. */
+@Composable
+fun UpdateCard(
+    version: String,
+    progress: Float?,
+    onInstall: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = Qayd.colors
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(colors.mintSoft)
+            .border(1.dp, colors.mint.copy(alpha = 0.35f), RoundedCornerShape(22.dp))
+            .padding(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("يتوفر تحديث $version", style = Type.title, color = colors.text)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    if (progress != null) "جارٍ التحميل ${(progress * 100).toInt()}%" else "نسخة أحدث من قيد",
+                    style = Type.small,
+                    color = colors.muted
+                )
+            }
+            PillButton(
+                text = if (progress != null) "…" else "تحديث",
+                onClick = onInstall,
+                testTag = "update-install"
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth().clip(CircleShape).clickable(onClick = onDismiss).padding(vertical = 6.dp)) {
+            Text("لاحقاً", style = Type.small, color = colors.muted)
+        }
+    }
+}
+
+/** The same pill, in the colour that means it cannot be undone. */
+@Composable
+fun DangerPillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = Qayd.colors
+    val interaction = remember { MutableInteractionSource() }
+    Surface(
+        modifier = modifier
+            .pressScale(interaction)
+            .clip(CircleShape)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        shape = CircleShape,
+        color = colors.danger,
+        contentColor = Color.White
+    ) {
+        Row(
+            Modifier.padding(horizontal = 20.dp, vertical = 15.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(text, style = Type.label, fontSize = 15.sp)
+        }
+    }
+}
+
+/** The list's own spacing, so every screen breathes the same way. */
+val ScreenPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 132.dp)
