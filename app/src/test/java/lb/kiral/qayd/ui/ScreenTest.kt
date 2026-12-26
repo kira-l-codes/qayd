@@ -461,14 +461,19 @@ class ScreenTest {
     }
 
     @Test
-    fun theSplashPageOpensInBothThemes() {
-        var mode by mutableStateOf(ThemeMode.DARK)
+    fun theSplashPageOpensInDark() {
         compose.mainClock.autoAdvance = false
-        compose.setContent { QaydTheme(mode) { AppBackground { SplashScreen(onDone = {}) } } }
+        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { SplashScreen(onDone = {}) } } }
         compose.mainClock.advanceTimeBy(1700)
         shot("31-splash-dark")
-        compose.runOnIdle { mode = ThemeMode.LIGHT }
-        compose.mainClock.advanceTimeBy(200)
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Test
+    fun theSplashPageOpensInLight() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent { QaydTheme(ThemeMode.LIGHT) { AppBackground { SplashScreen(onDone = {}) } } }
+        compose.mainClock.advanceTimeBy(1700)
         shot("32-splash-light")
         compose.mainClock.autoAdvance = true
     }
