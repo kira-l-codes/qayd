@@ -263,8 +263,9 @@ class ScreenTest {
         compose.waitForIdle()
         val sami = state.customers.first { it.name == "سامي ناصر" }.id
         assertEquals(1, state.entries.count { it.customerId == sami })
-        compose.onNodeWithTag("nav-debts").performClick()
-        compose.waitForIdle()
+        // He came from الديون, so saving puts him back there with the new movement in the list.
+        assertEquals(Tab.DEBTS, state.tab)
+        compose.onNodeWithTag("debts-list").assertExists()
         compose.onNodeWithText("8 حركات", substring = true).assertExists()
         shot("14-debts-after-add-dark")
     }

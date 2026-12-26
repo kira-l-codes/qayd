@@ -76,6 +76,7 @@ import lb.kiral.qayd.Currency
 import lb.kiral.qayd.Customer
 import lb.kiral.qayd.Entry
 import lb.kiral.qayd.EntryKind
+import lb.kiral.qayd.EntryOrigin
 import lb.kiral.qayd.Ledger
 import lb.kiral.qayd.Money
 import lb.kiral.qayd.QDate
@@ -788,7 +789,7 @@ fun EntryFormScreen(state: QaydState, route: Route.Form) {
                         entryId = route.entryId
                     )
                     if (saved) {
-                        state.route = Route.Customer(route.customerId)
+                        state.finishEntry(route.customerId, route.origin)
                     } else {
                         error = "ما انحفظت الحركة"
                     }
@@ -910,7 +911,11 @@ fun CustomerPickerSheet(state: QaydState, kind: EntryKind, onDismiss: () -> Unit
                         .clip(RoundedCornerShape(14.dp))
                         .clickable {
                             onDismiss()
-                            state.route = Route.Form(customer.id, kind)
+                            state.route = Route.Form(
+                                customerId = customer.id,
+                                kind = kind,
+                                origin = if (state.tab == Tab.DEBTS) EntryOrigin.DEBTS else EntryOrigin.HOME
+                            )
                         }
                         .padding(horizontal = 10.dp, vertical = 12.dp)
                         .testTag("picker-" + customer.id),

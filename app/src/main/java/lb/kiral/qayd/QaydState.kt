@@ -16,6 +16,9 @@ import java.util.UUID
 /** The three places the app can be in, one tap apart on the floating bar. */
 enum class Tab { HOME, CUSTOMERS, DEBTS }
 
+/** Where an entry screen was opened from, so saving returns him to the list he came from. */
+enum class EntryOrigin { CUSTOMER, DEBTS, HOME }
+
 sealed interface Route {
     val depth: Int
 
@@ -27,7 +30,12 @@ sealed interface Route {
         override val depth: Int get() = 1
     }
 
-    data class Form(val customerId: String, val kind: EntryKind, val entryId: String? = null) : Route {
+    data class Form(
+        val customerId: String,
+        val kind: EntryKind,
+        val entryId: String? = null,
+        val origin: EntryOrigin = EntryOrigin.CUSTOMER
+    ) : Route {
         override val depth: Int get() = 2
     }
 }
@@ -85,10 +93,36 @@ class QaydState(val store: Store) {
     fun entry(id: String): Entry? = entries.firstOrNull { it.id == id }
 
     fun back() {
-        route = when (val current = route) {
+        val current = route
+        route = when (current) {
             is Route.Home -> Route.Home
             is Route.Customer -> Route.Home
-            is Route.Form -> Route.Customer(current.customerId)
+            is Route.Form -> when (current.origin) {
+                EntryOrigin.CUSTOMER -> Route.Customer(current.customerId)
+                EntryOrigin.DEBTS -> {
+                    tab = Tab.DEBTS
+                    Route.Home
+                }
+                EntryOrigin.HOME -> {
+                    tab = Tab.HOME
+                    Route.Home
+                }
+            }
+        }
+    }
+
+    /** Saving lands back where he started: his card, or the list he was reading. */
+    fun finishEntry(customerId: String, origin: EntryOrigin) {
+        when (origin) {
+            EntryOrigin.CUSTOMER -> route = Route.Customer(customerId)
+            EntryOrigin.DEBTS -> {
+                tab = Tab.DEBTS
+                route = Route.Home
+            }
+            EntryOrigin.HOME -> {
+                tab = Tab.HOME
+                route = Route.Home
+            }
         }
     }
 
