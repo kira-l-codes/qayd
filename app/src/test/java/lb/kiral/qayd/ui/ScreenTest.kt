@@ -338,8 +338,11 @@ class ScreenTest {
         compose.waitForIdle()
         assertTrue(state.route is Route.Statement)
         compose.onNodeWithTag("statement").assertExists()
-        compose.onNodeWithText("عليه", substring = true).assertExists()
-        compose.onNodeWithText("الباقي", substring = true).assertExists()
+        // One block per currency, so each of the three labels is written twice.
+        compose.onAllNodesWithText("عليه", substring = true).assertCountEquals(2)
+        compose.onAllNodesWithText("الباقي", substring = true).assertCountEquals(2)
+        compose.onNodeWithTag("statement-usd").assertExists()
+        compose.onNodeWithTag("statement-lbp").assertExists()
         compose.onNodeWithTag("share-image").assertExists()
         compose.onNodeWithTag("share-text").assertExists()
         shot("22-statement-dark")
@@ -395,6 +398,8 @@ class ScreenTest {
         compose.waitForIdle()
         compose.onNodeWithTag("reports").assertExists()
         compose.onNodeWithTag("report-summary").assertExists()
+        compose.onNodeWithTag("reports").performScrollToIndex(7)
+        compose.waitForIdle()
         compose.onNodeWithTag("report-months").assertExists()
         compose.onNodeWithText("أجهزة", substring = true).assertExists()
         compose.onNodeWithText("قطع", substring = true).assertExists()
@@ -445,7 +450,8 @@ class ScreenTest {
         compose.waitForIdle()
         // «دين · أجهزة · 26/12/2026» on the row itself, and the payment row carries a dash.
         compose.onNodeWithText("دين · أجهزة", substring = true).assertExists()
-        compose.onNodeWithText("دفعة · —", substring = true).assertExists()
+        // Two payments on his card, both without a category, both showing the dash.
+        compose.onAllNodesWithText("دفعة · —", substring = true).assertCountEquals(2)
         shot("30-customer-row-category-dark")
     }
 
