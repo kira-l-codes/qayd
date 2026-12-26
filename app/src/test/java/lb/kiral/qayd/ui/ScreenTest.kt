@@ -406,6 +406,7 @@ class ScreenTest {
         compose.onNodeWithTag("reports").performScrollToNode(hasTestTag("report-months"))
         compose.waitForIdle()
         compose.onNodeWithTag("report-months").assertExists()
+        shot("33-reports-months-dark")
         compose.onNodeWithTag("reports").performScrollToNode(hasText("أجهزة", substring = true))
         compose.waitForIdle()
         compose.onNodeWithText("أجهزة", substring = true).assertExists()

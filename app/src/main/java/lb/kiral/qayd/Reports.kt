@@ -109,6 +109,8 @@ object Reports {
         val reports = ArrayList<CategoryReport>()
         for (name in names) {
             val debts = entries.filter { it.kind == EntryKind.DEBT && it.category == name }
+            // A category with nothing in this period is not a line he has to read past.
+            if (debts.isEmpty()) continue
             reports += CategoryReport(
                 name = name,
                 count = debts.size,
