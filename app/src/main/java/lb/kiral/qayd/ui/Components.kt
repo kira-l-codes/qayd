@@ -1098,8 +1098,8 @@ fun QaydNavBar(current: NavDestination, onSelect: (NavDestination) -> Unit, modi
                     )
                     AnimatedVisibility(
                         visible = selected,
-                        enter = expandHorizontally(animationSpec = Motion.enter) + fadeIn(animationSpec = Motion.enter),
-                        exit = shrinkHorizontally(animationSpec = Motion.exit) + fadeOut(animationSpec = Motion.exit)
+                        enter = expandHorizontally(animationSpec = tween<IntSize>(220)) + fadeIn(animationSpec = Motion.enter),
+                        exit = shrinkHorizontally(animationSpec = tween<IntSize>(160)) + fadeOut(animationSpec = Motion.exit)
                     ) {
                         Row {
                             Spacer(Modifier.width(7.dp))
