@@ -3,28 +3,26 @@ package lb.kiral.qayd.ui
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
-import androidx.activity.ComponentActivity
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import lb.kiral.qayd.Currency
 import lb.kiral.qayd.EntryKind
 import lb.kiral.qayd.QaydApp
 import lb.kiral.qayd.QaydState
 import lb.kiral.qayd.Route
+import lb.kiral.qayd.Tab
 import lb.kiral.qayd.data.Store
-import lb.kiral.qayd.ui.AppBackground
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -35,8 +33,9 @@ import java.io.File
 import java.io.FileOutputStream
 
 /**
- * The screens, drawn and driven in the JVM: every screen is rendered with a real ledger in it and
- * saved as a picture, and the two flows that matter are walked from the first tap to the saved row.
+ * The three places, the customer card and the entry screen, drawn and driven in the JVM: each one is
+ * rendered with a real ledger in it and kept as a picture, and the flows that matter are walked from
+ * the first tap to the saved row.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-xhdpi")
@@ -66,7 +65,7 @@ class ScreenTest {
         state.saveEntry(ali, EntryKind.DEBT, 12_000L, Currency.USD, "2026-12-21", "")
         state.saveEntry(marwan, EntryKind.DEBT, 240_000_000L, Currency.LBP, "2026-12-22", "هواتف")
         repeat(extra) { index ->
-            state.addCustomer("زبون إضافي ${index + 1}", "03${100000 + index}", "")
+            state.addCustomer("زبون إضافي ${index + 1}", "0310${1000 + index}", "")
             val id = state.customers.first { it.name == "زبون إضافي ${index + 1}" }.id
             state.saveEntry(id, EntryKind.DEBT, 5000L + index * 1500L, Currency.USD, "2026-12-1${index % 9}", "")
         }
@@ -97,25 +96,56 @@ class ScreenTest {
     }
 
     @Test
-    fun theFileInTheDarkTheme() {
+    fun theHomePlace() {
         val state = seeded()
-        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { DebtsFileScreen(state) } } }
-        shot("01-file-dark")
-        compose.onNodeWithTag("debts-file").assertExists()
+        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { HomeShell(state) } } }
+        shot("01-home-dark")
         compose.onNodeWithText("$520", substring = true).assertExists()
         compose.onNodeWithText("3,000,000", substring = true).assertExists()
         compose.onNodeWithText("3 مدينون", substring = true).assertExists()
-        compose.onNodeWithText("أحمد صبّاح", substring = true).assertExists()
+        compose.onNodeWithText("آخر الحركات", substring = true).assertExists()
+        // The newest movement in the shop, with the customer it belongs to.
+        compose.onNodeWithText("مروان خليل", substring = true).assertExists()
     }
 
     @Test
-    fun theFileInPureBlackAndInLight() {
+    fun theHomePlaceInLightAndInPureBlack() {
         val state = seeded()
-        var mode by mutableStateOf(ThemeMode.OLED)
-        compose.setContent { QaydTheme(mode) { AppBackground { DebtsFileScreen(state) } } }
-        shot("02-file-oled")
-        compose.runOnIdle { mode = ThemeMode.LIGHT }
-        shot("03-file-light")
+        var mode by mutableStateOf(ThemeMode.LIGHT)
+        compose.setContent { QaydTheme(mode) { AppBackground { HomeShell(state) } } }
+        shot("02-home-light")
+        compose.runOnIdle { mode = ThemeMode.OLED }
+        shot("03-home-oled")
+    }
+
+    @Test
+    fun theCustomersPlace() {
+        val state = seeded()
+        state.tab = Tab.CUSTOMERS
+        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { HomeShell(state) } } }
+        shot("04-customers-dark")
+        compose.onNodeWithText("أحمد صبّاح", substring = true).assertExists()
+        compose.onNodeWithText("4 زبائن", substring = true).assertExists()
+    }
+
+    @Test
+    fun theDebtsPlaceAndItsCurrencyFilter() {
+        val state = seeded()
+        state.tab = Tab.DEBTS
+        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { HomeShell(state) } } }
+        shot("05-debts-dark")
+        compose.onNodeWithText("7 حركات", substring = true).assertExists()
+
+        compose.onNodeWithTag("filter-lbp").performClick()
+        compose.waitForIdle()
+        assertEquals(Currency.LBP, state.currencyFilter)
+        shot("06-debts-lbp")
+        compose.onNodeWithText("3 حركات", substring = true).assertExists()
+        compose.onNodeWithText("+$300", substring = true).assertDoesNotExist()
+
+        compose.onNodeWithTag("filter-all").performClick()
+        compose.waitForIdle()
+        assertNull(state.currencyFilter)
     }
 
     @Test
@@ -123,7 +153,7 @@ class ScreenTest {
         val state = seeded()
         val ahmed = state.customers.first { it.name == "أحمد صبّاح" }.id
         compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { CustomerScreen(state, ahmed) } } }
-        shot("04-customer-dark")
+        shot("07-customer-dark")
         compose.onNodeWithTag("balance-usd").assertExists()
         compose.onNodeWithText("1,300,000 − 700,000", substring = true).assertExists()
         compose.onNodeWithText("600,000", substring = true).assertExists()
@@ -137,36 +167,36 @@ class ScreenTest {
         compose.onNodeWithTag("key-5").performClick()
         compose.onNodeWithTag("key-0").performClick()
         compose.onNodeWithTag("key-00").performClick()
-        shot("05-debt-dark")
+        shot("08-debt-dark")
         compose.onNodeWithTag("date-row").performClick()
-        shot("06-calendar-dark")
+        shot("09-calendar-dark")
+    }
+
+    @Test
+    fun theMenuOfTheApp() {
+        val state = seeded()
+        state.showMenu = true
+        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { HomeShell(state) } } }
+        shot("10-menu-dark")
+        compose.onNodeWithText("تصدير نسخة احتياطية", substring = true).assertExists()
     }
 
     @Test
     fun theBandWithALongListRunningUnderIt() {
         val state = seeded(extra = 10)
+        state.tab = Tab.CUSTOMERS
         var mode by mutableStateOf(ThemeMode.DARK)
-        compose.setContent { QaydTheme(mode) { AppBackground { DebtsFileScreen(state) } } }
-        // The clock is driven by hand here, so the band's own fade is finished before the picture.
+        compose.setContent { QaydTheme(mode) { AppBackground { HomeShell(state) } } }
         compose.mainClock.autoAdvance = false
-        compose.onNodeWithTag("debts-file").performScrollToIndex(7)
+        compose.onNodeWithTag("customers-list").performScrollToIndex(7)
         compose.mainClock.advanceTimeBy(1000)
-        shot("08-file-scrolled-dark")
+        shot("11-customers-scrolled-dark")
         compose.runOnIdle { mode = ThemeMode.OLED }
-        shot("09-file-scrolled-oled")
+        shot("12-customers-scrolled-oled")
         compose.mainClock.autoAdvance = true
         compose.runOnIdle { mode = ThemeMode.LIGHT }
         compose.waitForIdle()
-        shot("10-file-scrolled-light")
-    }
-
-    @Test
-    fun theMenuOfTheFile() {
-        val state = seeded()
-        state.showMenu = true
-        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { DebtsFileScreen(state) } } }
-        shot("07-menu-dark")
-        compose.onNodeWithText("تصدير نسخة احتياطية", substring = true).assertExists()
+        shot("13-customers-scrolled-light")
     }
 
     @Test
@@ -174,6 +204,7 @@ class ScreenTest {
         val state = seeded()
         compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
         val before = state.customers.size
+        compose.onNodeWithTag("nav-customers").performClick()
         compose.onNodeWithTag("fab-new-customer").performClick()
         compose.onNodeWithTag("field-name").performTextInput("حسين درويش")
         compose.onNodeWithTag("field-phone").performTextInput("71333444")
@@ -188,7 +219,8 @@ class ScreenTest {
     fun aDebtIsAddedFromTheKeypadAndShowsInHisBalance() {
         val state = seeded()
         compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
-        compose.onNodeWithText("سامي ناصر").performClick()
+        compose.onNodeWithTag("nav-customers").performClick()
+        compose.onNodeWithText("سامي ناصر", substring = true).performClick()
         compose.onNodeWithTag("add-debt").performClick()
         listOf("1", "2", "3", "00").forEach { compose.onNodeWithTag("key-$it").performClick() }
         compose.onNodeWithTag("currency-LBP").performClick()
@@ -207,7 +239,8 @@ class ScreenTest {
         val state = seeded()
         val ali = state.customers.first { it.name == "علي حسن" }.id
         compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
-        compose.onNodeWithText("علي حسن").performClick()
+        compose.onNodeWithTag("nav-customers").performClick()
+        compose.onNodeWithText("علي حسن", substring = true).performClick()
         compose.onNodeWithTag("add-payment").performClick()
         listOf("5", "0").forEach { compose.onNodeWithTag("key-$it").performClick() }
         compose.onNodeWithTag("save-entry").performClick()
@@ -216,5 +249,23 @@ class ScreenTest {
             if (it.kind == EntryKind.DEBT) it.amount else -it.amount
         })
         compose.onNodeWithText("70", substring = true).assertExists()
+    }
+
+    @Test
+    fun aDebtAddedFromTheDebtsPlaceLandsInTheList() {
+        val state = seeded()
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.onNodeWithTag("nav-debts").performClick()
+        compose.onNodeWithTag("fab-add-debt").performClick()
+        compose.onNodeWithText("سامي ناصر", substring = true).performClick()
+        listOf("7", "5", "0").forEach { compose.onNodeWithTag("key-$it").performClick() }
+        compose.onNodeWithTag("save-entry").performClick()
+        compose.waitForIdle()
+        val sami = state.customers.first { it.name == "سامي ناصر" }.id
+        assertEquals(1, state.entries.count { it.customerId == sami })
+        compose.onNodeWithTag("nav-debts").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("8 حركات", substring = true).assertExists()
+        shot("14-debts-after-add-dark")
     }
 }

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.0
+
+- A floating pill bar with the three places the app is used in, each with its own job:
+  الرئيسية for what the shop is owed and the last movements across every customer, الزبائن for the
+  file of names, الديون for every debt and payment in one list.
+- الديون filters by currency with one tap, and by customer from a sheet; a movement opens the
+  customer it belongs to, and a long press edits or deletes it.
+- Adding a debt from الرئيسية or الديون picks the customer first, so a debt can be written without
+  walking to his card.
+- One floating action per place, above the bar, and the lists keep clear of both so the last row is
+  never hidden.
+- Settings, the theme and the update check stay in the overflow of the header.
+
 ## 1.0.1
 
 - The header is a solid band with a sheen and a soft edge under it, in every theme: nothing reads

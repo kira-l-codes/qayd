@@ -26,7 +26,7 @@ import androidx.core.view.WindowCompat
 import lb.kiral.qayd.data.Store
 import lb.kiral.qayd.ui.AppBackground
 import lb.kiral.qayd.ui.CustomerScreen
-import lb.kiral.qayd.ui.DebtsFileScreen
+import lb.kiral.qayd.ui.HomeShell
 import lb.kiral.qayd.ui.EntryFormScreen
 import lb.kiral.qayd.ui.Motion
 import lb.kiral.qayd.ui.QaydTheme
@@ -62,7 +62,7 @@ fun QaydApp(state: QaydState, checkForUpdates: Boolean = true) {
                 label = "screen"
             ) { route ->
                 when (route) {
-                    is Route.Home -> DebtsFileScreen(state)
+                    is Route.Home -> HomeShell(state)
                     is Route.Customer -> CustomerScreen(state, route.id)
                     is Route.Form -> EntryFormScreen(state, route)
                 }

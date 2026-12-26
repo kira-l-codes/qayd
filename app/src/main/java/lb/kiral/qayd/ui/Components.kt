@@ -5,9 +5,11 @@ package lb.kiral.qayd.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -50,6 +52,9 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
@@ -139,7 +144,8 @@ fun GlassHeader(
     onMenu: (() -> Unit)? = null,
     showSearch: Boolean = true,
     showMintDot: Boolean = true,
-    trailing: @Composable (RowScope.() -> Unit)? = null
+    trailing: @Composable (RowScope.() -> Unit)? = null,
+    bottom: (@Composable () -> Unit)? = null
 ) {
     val colors = Qayd.colors
     // The band is opaque: a bar you can read the list through is a mess, not glass. What moves is
@@ -209,6 +215,11 @@ fun GlassHeader(
                         RoundIconButton(Icons.Rounded.MoreVert, "المزيد", onMenu)
                     }
                 }
+            }
+        }
+        if (bottom != null) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 10.dp)) {
+                bottom()
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline))
@@ -415,7 +426,7 @@ private fun OwingBadge(count: Int) {
             .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
         Text(
-            if (count == 0) "لا ديون" else "$count مدينون",
+            debtorsLabel(count),
             style = Type.small,
             color = if (count > 0) colors.mint else colors.faint
         )
@@ -540,7 +551,8 @@ fun EntryRow(
     entry: Entry,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    customerName: String? = null
 ) {
     val colors = Qayd.colors
     val isPayment = entry.kind == EntryKind.PAYMENT
@@ -571,14 +583,24 @@ fun EntryRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                entry.note.ifBlank { if (isPayment) "دفعة" else "دين" },
+                customerName ?: entry.note.ifBlank { if (isPayment) "دفعة" else "دين" },
                 style = Type.body.copy(fontWeight = FontWeight.Bold),
                 color = colors.text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(2.dp))
-            Text(QDate.format(entry.date), style = Type.small, color = colors.faint)
+            Text(
+                if (customerName == null) {
+                    QDate.format(entry.date)
+                } else {
+                    entry.note.ifBlank { if (isPayment) "دفعة" else "دين" } + " · " + QDate.format(entry.date)
+                },
+                style = Type.small,
+                color = colors.faint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         Spacer(Modifier.width(8.dp))
         Text(
@@ -1022,6 +1044,106 @@ fun DangerPillButton(text: String, onClick: () -> Unit, modifier: Modifier = Mod
         ) {
             Text(text, style = Type.label, fontSize = 15.sp)
         }
+    }
+}
+
+
+// --------------------------------------------------------------------------- the floating bar
+
+/** One destination of the floating bar: where it goes, what it is called, what it looks like. */
+enum class NavDestination(val label: String, val icon: ImageVector) {
+    HOME("الرئيسية", Icons.Rounded.Home),
+    CUSTOMERS("الزبائن", Icons.Rounded.People),
+    DEBTS("الديون", Icons.Rounded.ReceiptLong)
+}
+
+/**
+ * The bar the thumb reaches: a floating pill with the three places in it, the open one wearing the
+ * mint. It floats over the list instead of sitting on the edge of the screen, so the last row is
+ * always reachable by scrolling a little.
+ */
+@Composable
+fun QaydNavBar(current: NavDestination, onSelect: (NavDestination) -> Unit, modifier: Modifier = Modifier) {
+    val colors = Qayd.colors
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = colors.surfaceHigh,
+        border = BorderStroke(1.dp, colors.hairline),
+        shadowElevation = 18.dp
+    ) {
+        Row(
+            Modifier.padding(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            NavDestination.entries.forEach { destination ->
+                val selected = destination == current
+                val interaction = remember { MutableInteractionSource() }
+                Row(
+                    Modifier
+                        .pressScale(interaction, pressed = 0.94f)
+                        .clip(CircleShape)
+                        .background(if (selected) colors.mint else Color.Transparent)
+                        .clickable(interactionSource = interaction, indication = null) { onSelect(destination) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .testTag("nav-" + destination.name.lowercase()),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        destination.icon,
+                        destination.label,
+                        tint = if (selected) colors.mintInk else colors.muted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    AnimatedVisibility(
+                        visible = selected,
+                        enter = expandHorizontally(animationSpec = Motion.enter) + fadeIn(animationSpec = Motion.enter),
+                        exit = shrinkHorizontally(animationSpec = Motion.exit) + fadeOut(animationSpec = Motion.exit)
+                    ) {
+                        Row {
+                            Spacer(Modifier.width(7.dp))
+                            Text(
+                                destination.label,
+                                style = Type.label,
+                                color = colors.mintInk,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A chip that says what the list is showing, and takes one tap to change it. */
+@Composable
+fun FilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String? = null
+) {
+    val colors = Qayd.colors
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier
+            .pressScale(interaction, pressed = 0.95f)
+            .clip(CircleShape)
+            .background(if (selected) colors.mintSoft else colors.surface)
+            .border(1.dp, if (selected) colors.mint.copy(alpha = 0.45f) else colors.hairline, CircleShape)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+    ) {
+        Text(
+            label,
+            style = Type.small,
+            color = if (selected) colors.mint else colors.muted,
+            maxLines = 1
+        )
     }
 }
 

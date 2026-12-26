@@ -2,9 +2,15 @@ package lb.kiral.qayd.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +22,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,8 +47,6 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -76,32 +81,19 @@ import lb.kiral.qayd.Money
 import lb.kiral.qayd.QDate
 import lb.kiral.qayd.QaydState
 import lb.kiral.qayd.Route
+import lb.kiral.qayd.Tab
 import lb.kiral.qayd.update.Updater
 
-// --------------------------------------------------------------------------- the debts file
+// --------------------------------------------------------------------------- the three places
 
 /**
- * The file he opens at the counter: what he is owed in both currencies, who owes it, and one pill to
- * add a customer. The search sits in the header, and the whole list runs on under the glass.
+ * The shell of the app: one of the three places at a time, one floating action, and the pill bar the
+ * thumb reaches. The overflow in each header still holds the backup, the look and the update check.
  */
 @Composable
-fun DebtsFileScreen(state: QaydState) {
-    val colors = Qayd.colors
+fun HomeShell(state: QaydState) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
-    val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
-    val totals = Balances.totals(state.customers, state.entries)
-    val visible = remember(state.customers, state.query) {
-        if (state.query.isBlank()) {
-            state.customers
-        } else {
-            state.customers.filter {
-                it.name.contains(state.query, ignoreCase = true) || it.phone.contains(state.query)
-            }
-        }
-    }
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val exportName = "qayd-" + QDate.format(QDate.todayIso()).replace('/', '-') + ".json"
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -112,17 +104,133 @@ fun DebtsFileScreen(state: QaydState) {
     }
 
     Box(Modifier.fillMaxSize()) {
+        AnimatedContent(
+            targetState = state.tab,
+            transitionSpec = {
+                (fadeIn(animationSpec = Motion.enter) + scaleIn(initialScale = 0.99f, animationSpec = Motion.enter)) togetherWith
+                    fadeOut(animationSpec = Motion.exit)
+            },
+            label = "tab"
+        ) { tab ->
+            when (tab) {
+                Tab.HOME -> HomeTab(state)
+                Tab.CUSTOMERS -> CustomersTab(state)
+                Tab.DEBTS -> DebtsTab(state)
+            }
+        }
+
+        // One floating action per place, above the bar so neither covers the other.
+        val actionModifier = Modifier
+            .align(Alignment.BottomEnd)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(bottom = 96.dp, end = 16.dp)
+        when (state.tab) {
+            Tab.CUSTOMERS -> PillButton(
+                text = "زبون جديد",
+                onClick = { state.showNewCustomer = true },
+                icon = Icons.Rounded.Add,
+                modifier = actionModifier,
+                testTag = "fab-new-customer"
+            )
+            else -> PillButton(
+                text = "إضافة دين",
+                onClick = {
+                    state.pickerKind = EntryKind.DEBT
+                    state.showCustomerPicker = true
+                },
+                icon = Icons.Rounded.Add,
+                modifier = actionModifier,
+                testTag = "fab-add-debt"
+            )
+        }
+
+        QaydNavBar(
+            current = state.tab.destination,
+            onSelect = { chosen ->
+                state.tab = chosen.tab
+                state.searchOpen = false
+                state.query = ""
+            },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(bottom = 18.dp)
+        )
+    }
+
+    if (state.showNewCustomer) {
+        CustomerSheet(
+            title = "زبون جديد",
+            initial = null,
+            onSave = { name, phone, notes ->
+                if (state.addCustomer(name, phone, notes)) state.showNewCustomer = false
+            },
+            onDismiss = { state.showNewCustomer = false }
+        )
+    }
+
+    state.editingCustomer?.let { customer ->
+        CustomerSheet(
+            title = "تعديل الزبون",
+            initial = customer,
+            onSave = { name, phone, notes ->
+                state.updateCustomer(customer.copy(name = name.trim(), phone = phone.trim(), notes = notes.trim()))
+                state.editingCustomer = null
+            },
+            onDismiss = { state.editingCustomer = null }
+        )
+    }
+
+    if (state.showCustomerPicker) {
+        CustomerPickerSheet(
+            state = state,
+            kind = state.pickerKind,
+            onDismiss = { state.showCustomerPicker = false }
+        )
+    }
+
+    if (state.showFilterPicker) {
+        CustomerFilterSheet(state, onDismiss = { state.showFilterPicker = false })
+    }
+
+    if (state.showMenu) {
+        HomeMenuSheet(
+            state = state,
+            onExport = {
+                state.showMenu = false
+                exportLauncher.launch(exportName)
+            },
+            onImport = {
+                state.showMenu = false
+                importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            }
+        )
+    }
+
+    EntrySheets(state)
+}
+
+/** الرئيسية: what the shop is owed, and what happened last. */
+@Composable
+private fun HomeTab(state: QaydState) {
+    val colors = Qayd.colors
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val totals = Balances.totals(state.customers, state.entries)
+    val recent = remember(state.entries) {
+        state.entries.sortedWith(compareByDescending<Entry> { it.date }.thenByDescending { it.createdAt }).take(8)
+    }
+
+    Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .testTag("debts-file"),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = statusTop + 94.dp,
-                bottom = 150.dp
-            ),
+                .testTag("home-list"),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusTop + 94.dp, bottom = 200.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             val release = state.update
@@ -162,9 +270,71 @@ fun DebtsFileScreen(state: QaydState) {
                 TotalsCard(
                     totals = totals,
                     lastExportAt = state.settings.lastExportAt,
-                    onExport = { exportLauncher.launch(exportName) }
+                    onExport = { state.showMenu = true }
                 )
             }
+            item(key = "recent-label") {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("آخر الحركات", style = Type.label, color = colors.muted)
+                    Spacer(Modifier.weight(1f))
+                    Text("${recent.size}", style = Type.small, color = colors.faint)
+                }
+            }
+            items(recent, key = { it.id }) { entry ->
+                EntryRow(
+                    entry = entry,
+                    onClick = { state.route = Route.Customer(entry.customerId) },
+                    onLongPress = { state.actionsForEntry = entry },
+                    customerName = state.customer(entry.customerId)?.name ?: ""
+                )
+            }
+            if (recent.isEmpty()) {
+                item(key = "empty") {
+                    EmptyState(
+                        title = "لا حركات بعد",
+                        hint = "أضف زبوناً من «الزبائن»، ثم سجّل له ديناً أو دفعة"
+                    )
+                }
+            }
+        }
+
+        GlassHeader(
+            title = "قيد",
+            subtitle = "دفتر ديون المحل",
+            scrolled = scrolled,
+            showSearch = false,
+            onMenu = { state.showMenu = true },
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+    }
+}
+
+/** الزبائن: the file of names, with the search in its header. */
+@Composable
+private fun CustomersTab(state: QaydState) {
+    val colors = Qayd.colors
+    val listState = rememberLazyListState()
+    val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val visible = remember(state.customers, state.query) {
+        if (state.query.isBlank()) {
+            state.customers
+        } else {
+            state.customers.filter {
+                it.name.contains(state.query, ignoreCase = true) || it.phone.contains(state.query)
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("customers-list"),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusTop + 94.dp, bottom = 200.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             item(key = "label") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("الزبائن", style = Type.label, color = colors.muted)
@@ -191,8 +361,8 @@ fun DebtsFileScreen(state: QaydState) {
         }
 
         GlassHeader(
-            title = "قيد",
-            subtitle = "دفتر ديون المحل",
+            title = "الزبائن",
+            subtitle = customersLabel(state.customers.size),
             scrolled = scrolled,
             searchOpen = state.searchOpen,
             query = state.query,
@@ -204,52 +374,81 @@ fun DebtsFileScreen(state: QaydState) {
             onMenu = { state.showMenu = true },
             modifier = Modifier.align(Alignment.TopCenter)
         )
+    }
+}
 
-        PillButton(
-            text = "زبون جديد",
-            onClick = { state.showNewCustomer = true },
-            icon = Icons.Rounded.Add,
+/** الديون: every movement in the shop, with the currency and the customer as filters. */
+@Composable
+private fun DebtsTab(state: QaydState) {
+    val colors = Qayd.colors
+    val listState = rememberLazyListState()
+    val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val filtered = remember(state.entries, state.currencyFilter, state.customerFilter) {
+        state.entries
+            .filter { state.currencyFilter == null || it.currency == state.currencyFilter }
+            .filter { state.customerFilter == null || it.customerId == state.customerFilter }
+            .sortedWith(compareByDescending<Entry> { it.date }.thenByDescending { it.createdAt })
+    }
+    val customerName = state.customerFilter?.let { state.customer(it)?.name }
+
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(bottom = 24.dp),
-            testTag = "fab-new-customer"
-        )
-    }
+                .fillMaxSize()
+                .testTag("debts-list"),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusTop + 142.dp, bottom = 200.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(filtered, key = { it.id }) { entry ->
+                EntryRow(
+                    entry = entry,
+                    onClick = { state.route = Route.Customer(entry.customerId) },
+                    onLongPress = { state.actionsForEntry = entry },
+                    customerName = state.customer(entry.customerId)?.name ?: ""
+                )
+            }
+            if (filtered.isEmpty()) {
+                item(key = "empty") {
+                    EmptyState(
+                        title = "لا حركات بهذا الفلتر",
+                        hint = "غيّر العملة أو الزبون، أو أضف ديناً جديداً"
+                    )
+                }
+            }
+        }
 
-    if (state.showNewCustomer) {
-        CustomerSheet(
-            title = "زبون جديد",
-            initial = null,
-            onSave = { name, phone, notes ->
-                if (state.addCustomer(name, phone, notes)) state.showNewCustomer = false
-            },
-            onDismiss = { state.showNewCustomer = false }
-        )
-    }
-
-    state.editingCustomer?.let { customer ->
-        CustomerSheet(
-            title = "تعديل الزبون",
-            initial = customer,
-            onSave = { name, phone, notes ->
-                state.updateCustomer(customer.copy(name = name.trim(), phone = phone.trim(), notes = notes.trim()))
-                state.editingCustomer = null
-            },
-            onDismiss = { state.editingCustomer = null }
-        )
-    }
-
-    if (state.showMenu) {
-        HomeMenuSheet(
-            state = state,
-            onExport = {
-                state.showMenu = false
-                exportLauncher.launch(exportName)
-            },
-            onImport = {
-                state.showMenu = false
-                importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+        GlassHeader(
+            title = "الديون",
+            subtitle = movementsLabel(filtered.size),
+            scrolled = scrolled,
+            showSearch = false,
+            onMenu = { state.showMenu = true },
+            modifier = Modifier.align(Alignment.TopCenter),
+            bottom = {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip("الكل", state.currencyFilter == null, { state.currencyFilter = null }, testTag = "filter-all")
+                    FilterChip("دولار", state.currencyFilter == Currency.USD, { state.currencyFilter = Currency.USD }, testTag = "filter-usd")
+                    FilterChip("ليرة", state.currencyFilter == Currency.LBP, { state.currencyFilter = Currency.LBP }, testTag = "filter-lbp")
+                    FilterChip(
+                        customerName ?: "كل الزبائن",
+                        state.customerFilter != null,
+                        {
+                            if (state.customerFilter != null) {
+                                state.customerFilter = null
+                            } else {
+                                state.pickerKind = EntryKind.DEBT
+                                state.showCustomerPicker = false
+                                state.showFilterPicker = true
+                            }
+                        },
+                        testTag = "filter-customer"
+                    )
+                }
             }
         )
     }
@@ -390,6 +589,26 @@ fun CustomerScreen(state: QaydState, customerId: String) {
         }
     }
 
+    EntrySheets(state)
+
+    state.deletingCustomer?.let { doomed ->
+        ConfirmSheet(
+            title = "حذف الزبون؟",
+            body = "ستُحذف كل حركات ${doomed.name} معه، ولا يمكن التراجع.",
+            confirmLabel = "حذف",
+            onConfirm = {
+                state.deletingCustomer = null
+                state.deleteCustomer(doomed.id)
+            },
+            onDismiss = { state.deletingCustomer = null }
+        )
+    }
+}
+
+/** The sheet a movement opens, and the question before it is deleted. Shared by every list. */
+@Composable
+fun EntrySheets(state: QaydState) {
+    val colors = Qayd.colors
     state.actionsForEntry?.let { entry ->
         OverlaySheet(
             title = if (entry.kind == EntryKind.DEBT) "دين" else "دفعة",
@@ -400,6 +619,9 @@ fun CustomerScreen(state: QaydState, customerId: String) {
                 style = Type.title,
                 color = colors.text
             )
+            state.customer(entry.customerId)?.let { customer ->
+                Text(customer.name, style = Type.small, color = colors.faint)
+            }
             Spacer(Modifier.height(8.dp))
             SheetAction(Icons.Rounded.Edit, "تعديل", onClick = {
                 state.actionsForEntry = null
@@ -415,26 +637,13 @@ fun CustomerScreen(state: QaydState, customerId: String) {
     state.deletingEntry?.let { entry ->
         ConfirmSheet(
             title = "حذف الحركة؟",
-            body = "سيُحذف هذا السجل من كشف ${customer.name}، ولا يمكن التراجع.",
+            body = "سيُحذف هذا السجل من كشف " + (state.customer(entry.customerId)?.name ?: "الزبون") + "، ولا يمكن التراجع.",
             confirmLabel = "حذف",
             onConfirm = {
                 state.deletingEntry = null
                 state.deleteEntry(entry.id)
             },
             onDismiss = { state.deletingEntry = null }
-        )
-    }
-
-    state.deletingCustomer?.let { doomed ->
-        ConfirmSheet(
-            title = "حذف الزبون؟",
-            body = "ستُحذف كل حركات ${doomed.name} معه، ولا يمكن التراجع.",
-            confirmLabel = "حذف",
-            onConfirm = {
-                state.deletingCustomer = null
-                state.deleteCustomer(doomed.id)
-            },
-            onDismiss = { state.deletingCustomer = null }
         )
     }
 }
@@ -677,26 +886,103 @@ fun CustomerSheet(
     }
 }
 
-
-/** One labelled field of a sheet, in the app's own colours. */
+/** Picking whose debt or payment this is, from the lists that cross customers. */
 @Composable
-private fun SheetField(
-    value: String,
-    onValue: (String) -> Unit,
-    label: String,
-    tag: String,
-    numeric: Boolean = false
-) {
-    QaydField(
-        value = value,
-        onValueChange = onValue,
-        tag = tag,
-        label = label,
-        numeric = numeric
-    )
+fun CustomerPickerSheet(state: QaydState, kind: EntryKind, onDismiss: () -> Unit) {
+    val colors = Qayd.colors
+    var query by remember { mutableStateOf("") }
+    val visible = remember(state.customers, query) {
+        if (query.isBlank()) state.customers else state.customers.filter { it.name.contains(query, true) || it.phone.contains(query) }
+    }
+    OverlaySheet(title = if (kind == EntryKind.DEBT) "زبون الدين" else "زبون الدفعة", onDismiss = onDismiss) {
+        QaydField(query, { query = it }, tag = "picker-search", placeholder = "ابحث عن زبون")
+        Spacer(Modifier.height(10.dp))
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 380.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            visible.forEach { customer ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable {
+                            onDismiss()
+                            state.route = Route.Form(customer.id, kind)
+                        }
+                        .padding(horizontal = 10.dp, vertical = 12.dp)
+                        .testTag("picker-" + customer.id),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(customer.name, style = Type.body.copy(fontWeight = FontWeight.Bold), color = colors.text, modifier = Modifier.weight(1f))
+                    val balance = Balances.balance(customer.id, state.entries)
+                    Text(
+                        Money.ltr(Money.display(balance.usd, Currency.USD)),
+                        style = Type.amountSmall,
+                        color = if (balance.usd != 0L) colors.mint else colors.faint
+                    )
+                }
+            }
+            if (visible.isEmpty()) {
+                Text("لا زبائن", style = Type.body, color = colors.faint, modifier = Modifier.padding(10.dp))
+            }
+        }
+    }
 }
 
-/** What the file's own menu holds: the look, the two backup paths, the update check. */
+/** Picking which customer the debts list is showing. */
+@Composable
+fun CustomerFilterSheet(state: QaydState, onDismiss: () -> Unit) {
+    val colors = Qayd.colors
+    OverlaySheet(title = "الزبون", onDismiss = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable {
+                        state.customerFilter = null
+                        onDismiss()
+                    }
+                    .padding(horizontal = 10.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("كل الزبائن", style = Type.body.copy(fontWeight = FontWeight.Bold), color = colors.text, modifier = Modifier.weight(1f))
+                if (state.customerFilter == null) {
+                    Icon(Icons.Rounded.Check, null, tint = colors.mint, modifier = Modifier.size(18.dp))
+                }
+            }
+            state.customers.forEach { customer ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable {
+                            state.customerFilter = customer.id
+                            onDismiss()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 12.dp)
+                        .testTag("filter-pick-" + customer.id),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(customer.name, style = Type.body.copy(fontWeight = FontWeight.Bold), color = colors.text, modifier = Modifier.weight(1f))
+                    if (state.customerFilter == customer.id) {
+                        Icon(Icons.Rounded.Check, null, tint = colors.mint, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** What the overflow holds: the look, the two backup paths, the update check. */
 @Composable
 fun HomeMenuSheet(state: QaydState, onExport: () -> Unit, onImport: () -> Unit) {
     val colors = Qayd.colors
@@ -705,7 +991,7 @@ fun HomeMenuSheet(state: QaydState, onExport: () -> Unit, onImport: () -> Unit) 
         Text("المظهر", style = Type.small, color = colors.muted)
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ThemeMode.values().forEach { mode ->
+            ThemeMode.entries.forEach { mode ->
                 val selected = state.theme == mode
                 Box(
                     Modifier
@@ -755,3 +1041,62 @@ fun HomeMenuSheet(state: QaydState, onExport: () -> Unit, onImport: () -> Unit) 
         )
     }
 }
+
+/** One labelled field of a sheet, in the app's own colours. */
+@Composable
+private fun SheetField(
+    value: String,
+    onValue: (String) -> Unit,
+    label: String,
+    tag: String,
+    numeric: Boolean = false
+) {
+    QaydField(
+        value = value,
+        onValueChange = onValue,
+        tag = tag,
+        label = label,
+        numeric = numeric
+    )
+}
+
+// --------------------------------------------------------------------------- wording
+
+/** "4 زبائن", "زبونان", "زبون واحد": the count said the way Arabic says it. */
+fun customersLabel(count: Int): String = when (count) {
+    0 -> "لا زبائن"
+    1 -> "زبون واحد"
+    2 -> "زبونان"
+    in 3..10 -> "$count زبائن"
+    else -> "$count زبوناً"
+}
+
+fun debtorsLabel(count: Int): String = when (count) {
+    0 -> "لا ديون"
+    1 -> "مدين واحد"
+    2 -> "مدينان"
+    in 3..10 -> "$count مدينون"
+    else -> "$count مديناً"
+}
+
+fun movementsLabel(count: Int): String = when (count) {
+    0 -> "لا حركات"
+    1 -> "حركة واحدة"
+    2 -> "حركتان"
+    in 3..10 -> "$count حركات"
+    else -> "$count حركة"
+}
+
+private val Tab.destination: NavDestination
+    get() = when (this) {
+        Tab.HOME -> NavDestination.HOME
+        Tab.CUSTOMERS -> NavDestination.CUSTOMERS
+        Tab.DEBTS -> NavDestination.DEBTS
+    }
+
+private val NavDestination.tab: Tab
+    get() = when (this) {
+        NavDestination.HOME -> Tab.HOME
+        NavDestination.CUSTOMERS -> Tab.CUSTOMERS
+        NavDestination.DEBTS -> Tab.DEBTS
+    }

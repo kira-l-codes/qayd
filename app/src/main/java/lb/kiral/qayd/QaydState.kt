@@ -13,6 +13,9 @@ import lb.kiral.qayd.ui.ThemeMode
 import lb.kiral.qayd.update.UpdateCheck
 import java.util.UUID
 
+/** The three places the app can be in, one tap apart on the floating bar. */
+enum class Tab { HOME, CUSTOMERS, DEBTS }
+
 sealed interface Route {
     val depth: Int
 
@@ -42,6 +45,12 @@ class QaydState(val store: Store) {
         private set
 
     var route by mutableStateOf<Route>(Route.Home)
+    var tab by mutableStateOf(Tab.HOME)
+    var currencyFilter by mutableStateOf<Currency?>(null)
+    var customerFilter by mutableStateOf<String?>(null)
+    var showCustomerPicker by mutableStateOf(false)
+    var showFilterPicker by mutableStateOf(false)
+    var pickerKind by mutableStateOf(EntryKind.DEBT)
     var query by mutableStateOf("")
     var searchOpen by mutableStateOf(false)
     var theme by mutableStateOf(ThemeMode.DARK)
