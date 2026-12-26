@@ -33,7 +33,7 @@ object Statement {
                 val parts = ArrayList<String>()
                 parts += QDate.format(entry.date)
                 parts += if (entry.kind == EntryKind.DEBT) "دين" else "دفعة"
-                parts += Money.display(entry.amount, entry.currency)
+                parts += Money.ltr((if (entry.kind == EntryKind.DEBT) "+" else "−") + Money.display(entry.amount, entry.currency))
                 if (entry.category.isNotBlank()) parts += entry.category
                 if (entry.note.isNotBlank()) parts += entry.note
                 lines += "• " + parts.joinToString(" · ")
@@ -48,7 +48,7 @@ object Statement {
 
     /** Both currencies on one line, never added together. */
     fun both(usd: Long, lbp: Long): String =
-        Money.display(usd, Currency.USD) + "  ·  " + Money.display(lbp, Currency.LBP)
+        Money.ltr(Money.display(usd, Currency.USD)) + "  ·  " + Money.ltr(Money.display(lbp, Currency.LBP))
 
     // ------------------------------------------------------------------ the picture
 
@@ -116,7 +116,7 @@ object Statement {
                 if (entry.note.isNotBlank()) head += entry.note
                 canvas.text(head.joinToString(" · "), W - PAD, y, ink)
                 canvas.text(
-                    (if (isDebt) "+" else "−") + Money.display(entry.amount, entry.currency),
+                    Money.ltr((if (isDebt) "+" else "−") + Money.display(entry.amount, entry.currency)),
                     PAD,
                     y,
                     paint(bold, 34f, if (isDebt) CLAY else MINT)
@@ -136,7 +136,7 @@ object Statement {
         )
         for ((label, usd, lbp) in labels) {
             canvas.text(label, W - PAD, y, small)
-            canvas.text(Money.display(usd, Currency.USD) + "  ·  " + Money.display(lbp, Currency.LBP), PAD, y, amount)
+            canvas.text(both(usd, lbp), PAD, y, amount)
             y += 58f
         }
 
@@ -144,7 +144,7 @@ object Statement {
         canvas.drawRoundRect(RectF(PAD - 16f, y - 44f, W - PAD + 16f, y + 44f), 26f, 26f, paint(regular, 1f, MINT_SOFT).apply { style = Paint.Style.FILL })
         canvas.text("الباقي", W - PAD, y + 8f, paint(bold, 34f, MINT))
         canvas.text(
-            Money.display(balance.usd, Currency.USD) + "  ·  " + Money.display(balance.lbp, Currency.LBP),
+            both(balance.usd, balance.lbp),
             PAD,
             y + 12f,
             paint(bold, 42f, if (balance.usd < 0 || balance.lbp < 0) CLAY else MINT)

@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.3.0
+
+- A statement for every customer, ready to send: one tap on his card opens the account, and it goes
+  out on WhatsApp as text or as one clean picture, with every debt and every payment dated and the
+  three figures in both currencies.
+- A promise-to-pay date on the customer card («وعد الدفع»), and a card on الرئيسية showing how many
+  promises have passed and how much those customers still owe; tapping it lists them, longest wait
+  first, and opens the customer.
+- A category for each debt (أجهزة، قطع، سلفة، تصليح to start), chosen on the entry screen, the last
+  one used offered first, the list edited under «فئات الديون» in the overflow, and «التقارير» grouping
+  every debt by its category in dollars and lira.
+- Search from the top of الرئيسية and الديون: one tap on the magnifier and he is in the file typing a
+  name or a phone number.
+- Everything from 1.2.0 stays as it was, and a file written by 1.2.0 opens with every customer and
+  movement in place.
+
 ## 1.2.0
 
 - Four notes from testing 1.1.0, fixed together.
