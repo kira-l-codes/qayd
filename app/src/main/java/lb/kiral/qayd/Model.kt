@@ -63,7 +63,9 @@ data class Settings(
     /** The categories he can give a debt, in the order they are shown; he edits them in Settings. */
     val categories: List<String> = QAYD_DEFAULT_CATEGORIES,
     /** The category of the last debt he wrote, offered first next time. */
-    val lastCategory: String = ""
+    val lastCategory: String = "",
+    /** The tick on buttons and the note on saving; he can turn both off. */
+    val soundOn: Boolean = true
 ) {
     companion object {
         val DEFAULT_CATEGORIES: List<String> get() = QAYD_DEFAULT_CATEGORIES

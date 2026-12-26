@@ -24,6 +24,7 @@ import lb.kiral.qayd.Currency
 import lb.kiral.qayd.EntryKind
 import lb.kiral.qayd.QaydApp
 import lb.kiral.qayd.QaydState
+import lb.kiral.qayd.ReportPeriod
 import lb.kiral.qayd.Route
 import lb.kiral.qayd.Tab
 import lb.kiral.qayd.data.Store
@@ -389,13 +390,76 @@ class ScreenTest {
         state.saveEntry(ahmed, EntryKind.DEBT, 30_000L, Currency.USD, "2026-12-02", "بضاعة", category = "أجهزة")
         state.saveEntry(ahmed, EntryKind.DEBT, 20_000L, Currency.USD, "2026-12-10", "شاحن", category = "أجهزة")
         state.saveEntry(ali, EntryKind.DEBT, 12_000L, Currency.USD, "2026-12-21", "", category = "قطع")
-        state.route = Route.Reports
+        state.tab = Tab.REPORTS
         compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
         compose.waitForIdle()
         compose.onNodeWithTag("reports").assertExists()
+        compose.onNodeWithTag("report-summary").assertExists()
+        compose.onNodeWithTag("report-months").assertExists()
         compose.onNodeWithText("أجهزة", substring = true).assertExists()
         compose.onNodeWithText("قطع", substring = true).assertExists()
+        compose.onNodeWithText("محصّل هذا الشهر", substring = true).assertExists()
+        // The period filter is three chips, and the month one is the one it opens on.
+        compose.onNodeWithTag("period-month").performClick()
+        assertEquals(ReportPeriod.MONTH, state.reportPeriod)
+        compose.onNodeWithTag("period-all").performClick()
+        assertEquals(ReportPeriod.ALL, state.reportPeriod)
         shot("26-reports-dark")
+    }
+
+    @Test
+    fun theReportsPlaceInLightAndInPureBlack() {
+        val state = seeded()
+        val ahmed = state.customers.first { it.name == "أحمد صبّاح" }.id
+        state.saveEntry(ahmed, EntryKind.DEBT, 30_000L, Currency.USD, "2026-12-02", "بضاعة", category = "أجهزة")
+        state.tab = Tab.REPORTS
+        var mode by mutableStateOf(ThemeMode.LIGHT)
+        compose.setContent { QaydTheme(mode) { QaydApp(state, checkForUpdates = false) } }
+        shot("28-reports-light")
+        compose.runOnIdle { mode = ThemeMode.OLED }
+        shot("29-reports-oled")
+    }
+
+    @Test
+    fun theFourthPlaceIsOnTheBar() {
+        val state = seeded()
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.onNodeWithTag("nav-reports").assertExists()
+        compose.onNodeWithTag("nav-reports").performClick()
+        compose.waitForIdle()
+        assertEquals(Tab.REPORTS, state.tab)
+        compose.onNodeWithTag("reports").assertExists()
+    }
+
+    @Test
+    fun aMovementRowShowsItsCategory() {
+        val state = seeded()
+        val ahmed = state.customers.first { it.name == "أحمد صبّاح" }.id
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.onNodeWithTag("nav-customers").performClick()
+        compose.onNodeWithText("أحمد صبّاح", substring = true).performClick()
+        compose.onNodeWithTag("add-debt").performClick()
+        compose.onNodeWithTag("category-أجهزة").performClick()
+        listOf("7", "5").forEach { compose.onNodeWithTag("key-$it").performClick() }
+        compose.onNodeWithTag("save-entry").performClick()
+        compose.waitForIdle()
+        // «دين · أجهزة · 26/12/2026» on the row itself, and the payment row carries a dash.
+        compose.onNodeWithText("دين · أجهزة", substring = true).assertExists()
+        compose.onNodeWithText("دفعة · —", substring = true).assertExists()
+        shot("30-customer-row-category-dark")
+    }
+
+    @Test
+    fun theSplashPageOpensInBothThemes() {
+        var mode by mutableStateOf(ThemeMode.DARK)
+        compose.mainClock.autoAdvance = false
+        compose.setContent { QaydTheme(mode) { AppBackground { SplashScreen(onDone = {}) } } }
+        compose.mainClock.advanceTimeBy(1200)
+        shot("31-splash-dark")
+        compose.runOnIdle { mode = ThemeMode.LIGHT }
+        compose.mainClock.advanceTimeBy(200)
+        shot("32-splash-light")
+        compose.mainClock.autoAdvance = true
     }
 
     @Test

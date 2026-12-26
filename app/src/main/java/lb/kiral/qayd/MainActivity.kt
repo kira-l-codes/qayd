@@ -17,7 +17,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntOffset
@@ -27,9 +32,10 @@ import lb.kiral.qayd.data.Store
 import lb.kiral.qayd.ui.AppBackground
 import lb.kiral.qayd.ui.CustomerScreen
 import lb.kiral.qayd.ui.HomeShell
-import lb.kiral.qayd.ui.ReportsScreen
+import lb.kiral.qayd.ui.SplashScreen
 import lb.kiral.qayd.ui.StatementScreen
 import lb.kiral.qayd.ui.EntryFormScreen
+import lb.kiral.qayd.ui.LocalSoundOn
 import lb.kiral.qayd.ui.Motion
 import lb.kiral.qayd.ui.QaydTheme
 import lb.kiral.qayd.ui.ToastLine
@@ -40,7 +46,7 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val state = QaydState(Store(filesDir))
         state.load()
-        setContent { QaydApp(state) }
+        setContent { QaydApp(state, splash = true) }
     }
 }
 
@@ -49,8 +55,10 @@ class MainActivity : ComponentActivity() {
  * open so a newer build is offered without him going back to GitHub.
  */
 @Composable
-fun QaydApp(state: QaydState, checkForUpdates: Boolean = true) {
+fun QaydApp(state: QaydState, checkForUpdates: Boolean = true, splash: Boolean = false) {
+    var splashDone by remember { mutableStateOf(!splash) }
     QaydTheme(state.theme) {
+        CompositionLocalProvider(LocalSoundOn provides state.settings.soundOn) {
         BackHandler(enabled = state.route !is Route.Home) { state.back() }
 
         if (checkForUpdates) {
@@ -68,7 +76,6 @@ fun QaydApp(state: QaydState, checkForUpdates: Boolean = true) {
                     is Route.Customer -> CustomerScreen(state, route.id)
                     is Route.Form -> EntryFormScreen(state, route)
                     is Route.Statement -> StatementScreen(state, route.customerId)
-                    is Route.Reports -> ReportsScreen(state)
                 }
             }
 
@@ -80,6 +87,13 @@ fun QaydApp(state: QaydState, checkForUpdates: Boolean = true) {
                     .windowInsetsPadding(WindowInsets.statusBars)
                     .padding(top = 70.dp, start = 16.dp, end = 16.dp)
             )
+
+            // The ledger page opens over the app, which is already built underneath: nothing waits
+            // on the network or on the file, and the splash leaves on its own.
+            if (!splashDone) {
+                SplashScreen(onDone = { splashDone = true })
+            }
+        }
         }
     }
 }

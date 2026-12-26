@@ -70,10 +70,14 @@ class FeaturesTest {
         val paymentLine = text.indexOf("20/12/2026")
         assertTrue("the statement runs oldest first", debtLine < paymentLine)
         // The three figures, in both currencies, never added together.
+        // Each currency in its own block, its own three figures, never on a line together.
+        assertTrue(text.contains("*دولار*"))
+        assertTrue(text.contains("*ليرة*"))
         assertTrue(text.contains("عليه: "))
         assertTrue(text.contains("دفع: "))
         assertTrue(text.contains("الباقي: "))
         assertTrue(text.contains("600,000 ل.ل"))
+        assertTrue("dollars come first", text.indexOf("*دولار*") < text.indexOf("*ليرة*"))
     }
 
     @Test

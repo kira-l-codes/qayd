@@ -124,6 +124,7 @@ fun HomeShell(state: QaydState) {
                 Tab.HOME -> HomeTab(state)
                 Tab.CUSTOMERS -> CustomersTab(state)
                 Tab.DEBTS -> DebtsTab(state)
+                Tab.REPORTS -> ReportsTab(state)
             }
         }
 
@@ -133,6 +134,7 @@ fun HomeShell(state: QaydState) {
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(bottom = 96.dp, end = 16.dp)
         when (state.tab) {
+            Tab.REPORTS -> Unit
             Tab.CUSTOMERS -> PillButton(
                 text = "زبون جديد",
                 onClick = { state.showNewCustomer = true },
@@ -171,7 +173,10 @@ fun HomeShell(state: QaydState) {
             title = "زبون جديد",
             initial = null,
             onSave = { name, phone, notes ->
-                if (state.addCustomer(name, phone, notes)) state.showNewCustomer = false
+                if (state.addCustomer(name, phone, notes)) {
+                    if (state.settings.soundOn) Sound.confirm(context)
+                    state.showNewCustomer = false
+                }
             },
             onDismiss = { state.showNewCustomer = false }
         )
@@ -370,9 +375,8 @@ private fun CustomersTab(state: QaydState) {
         ) {
             item(key = "label") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("الزبائن", style = Type.label, color = colors.muted)
-                    Spacer(Modifier.weight(1f))
-                    Text("${visible.size}", style = Type.small, color = colors.faint)
+                    // The count is the header's subtitle; repeating it here made it read twice.
+                    Text(if (state.query.isBlank()) "الزبائن" else "نتيجة البحث", style = Type.label, color = colors.muted)
                 }
             }
             items(visible, key = { it.id }) { customer ->
@@ -457,7 +461,6 @@ private fun DebtsTab(state: QaydState) {
             onSearchToggle = { openSearch(state) },
             subtitle = movementsLabel(filtered.size),
             scrolled = scrolled,
-            showSearch = false,
             onMenu = { state.showMenu = true },
             modifier = Modifier.align(Alignment.TopCenter),
             bottom = {
@@ -735,6 +738,7 @@ fun EntrySheets(state: QaydState) {
 @Composable
 fun EntryFormScreen(state: QaydState, route: Route.Form) {
     val colors = Qayd.colors
+    val context = LocalContext.current
     val customer = state.customer(route.customerId)
     val editing = route.entryId?.let { state.entry(it) }
     var input by remember(route) { mutableStateOf(editing?.let { Money.editText(it.amount) } ?: "") }
@@ -885,6 +889,7 @@ fun EntryFormScreen(state: QaydState, route: Route.Form) {
                         category = if (isDebt) category else ""
                     )
                     if (saved) {
+                        if (state.settings.soundOn) Sound.confirm(context)
                         state.finishEntry(route.customerId, route.origin)
                     } else {
                         error = "ما انحفظت الحركة"
@@ -1130,10 +1135,12 @@ fun HomeMenuSheet(state: QaydState, onExport: () -> Unit, onImport: () -> Unit) 
             state.showMenu = false
             state.showCategories = true
         })
-        SheetAction(Icons.Rounded.Insights, "التقارير", onClick = {
-            state.showMenu = false
-            state.route = Route.Reports
-        })
+        SheetAction(
+            Icons.Rounded.Insights,
+            "أصوات اللمس",
+            onClick = { state.chooseSound(!state.settings.soundOn) },
+            value = if (state.settings.soundOn) "مفعّلة" else "مطفأة"
+        )
         SheetAction(Icons.Rounded.Refresh, "التحقق من التحديث", onClick = {
             scope.launch {
                 state.refreshUpdate()
@@ -1201,6 +1208,7 @@ private val Tab.destination: NavDestination
         Tab.HOME -> NavDestination.HOME
         Tab.CUSTOMERS -> NavDestination.CUSTOMERS
         Tab.DEBTS -> NavDestination.DEBTS
+        Tab.REPORTS -> NavDestination.REPORTS
     }
 
 private val NavDestination.tab: Tab
@@ -1208,4 +1216,5 @@ private val NavDestination.tab: Tab
         NavDestination.HOME -> Tab.HOME
         NavDestination.CUSTOMERS -> Tab.CUSTOMERS
         NavDestination.DEBTS -> Tab.DEBTS
+        NavDestination.REPORTS -> Tab.REPORTS
     }

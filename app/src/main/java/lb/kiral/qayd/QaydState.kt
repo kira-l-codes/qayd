@@ -14,7 +14,7 @@ import lb.kiral.qayd.update.UpdateCheck
 import java.util.UUID
 
 /** The three places the app can be in, one tap apart on the floating bar. */
-enum class Tab { HOME, CUSTOMERS, DEBTS }
+enum class Tab { HOME, CUSTOMERS, DEBTS, REPORTS }
 
 /** Where an entry screen was opened from, so saving returns him to the list he came from. */
 enum class EntryOrigin { CUSTOMER, DEBTS, HOME }
@@ -44,10 +44,6 @@ sealed interface Route {
         override val depth: Int get() = 2
     }
 
-    /** Every debt grouped by its category. */
-    data object Reports : Route {
-        override val depth: Int get() = 1
-    }
 }
 
 /**
@@ -85,6 +81,7 @@ class QaydState(val store: Store) {
     var deletingEntry by mutableStateOf<Entry?>(null)
     var dateSheetOpen by mutableStateOf(false)
     var showOverdue by mutableStateOf(false)
+    var reportPeriod by mutableStateOf(ReportPeriod.MONTH)
     var showCategories by mutableStateOf(false)
     var promiseSheetOpen by mutableStateOf(false)
 
@@ -111,7 +108,6 @@ class QaydState(val store: Store) {
             is Route.Home -> Route.Home
             is Route.Customer -> Route.Home
             is Route.Statement -> Route.Customer(current.customerId)
-            is Route.Reports -> Route.Home
             is Route.Form -> when (current.origin) {
                 EntryOrigin.CUSTOMER -> Route.Customer(current.customerId)
                 EntryOrigin.DEBTS -> {
@@ -267,32 +263,16 @@ class QaydState(val store: Store) {
         message = "حُذفت الفئة"
     }
 
-    /** What every category carries: how many debts, and how much in each currency. */
-    fun reportByCategory(): List<CategoryReport> {
-        val names = LinkedHashSet<String>(settings.categories)
-        for (entry in ledger.entries) if (entry.kind == EntryKind.DEBT && entry.category.isNotBlank()) names += entry.category
-        val reports = ArrayList<CategoryReport>()
-        for (name in names) {
-            var count = 0
-            var usd = 0L
-            var lbp = 0L
-            for (entry in ledger.entries) {
-                if (entry.kind != EntryKind.DEBT || entry.category != name) continue
-                count++
-                if (entry.currency == Currency.USD) usd += entry.amount else lbp += entry.amount
-            }
-            reports += CategoryReport(name = name, count = count, usd = usd, lbp = lbp)
-        }
-        val loose = ledger.entries.filter { it.kind == EntryKind.DEBT && it.category.isBlank() }
-        if (loose.isNotEmpty()) {
-            reports += CategoryReport(
-                name = "",
-                count = loose.size,
-                usd = loose.filter { it.currency == Currency.USD }.sumOf { it.amount },
-                lbp = loose.filter { it.currency == Currency.LBP }.sumOf { it.amount }
-            )
-        }
-        return reports
+    /** What every category carries over the chosen period: how many debts, and how much. */
+    fun reportByCategory(period: ReportPeriod = ReportPeriod.ALL): List<CategoryReport> =
+        Reports.byCategory(
+            Reports.inPeriod(ledger.entries, period, QDate.todayIso()),
+            settings.categories
+        )
+
+    fun chooseSound(on: Boolean) {
+        settings = settings.copy(soundOn = on)
+        store.saveSettings(settings)
     }
 
     fun chooseTheme(mode: ThemeMode) {

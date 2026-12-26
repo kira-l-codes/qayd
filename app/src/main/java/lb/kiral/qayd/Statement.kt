@@ -11,8 +11,9 @@ import androidx.core.content.res.ResourcesCompat
 
 /**
  * The account a customer is shown when there is an argument: every debt and every payment with its
- * date, and what is left in each currency. It leaves the phone as WhatsApp text, or as one clean
- * picture drawn here so the shared image carries no phone chrome around it.
+ * date, then what he took, what he paid and what is left, each currency in its own block so the two
+ * can never be mixed. It leaves the phone as WhatsApp text, or as one clean picture drawn here so the
+ * shared image carries no phone chrome around it.
  */
 object Statement {
 
@@ -40,21 +41,29 @@ object Statement {
             }
         }
         lines += ""
-        lines += "عليه: " + both(balance.usdDebts, balance.lbpDebts)
-        lines += "دفع: " + both(balance.usdPayments, balance.lbpPayments)
-        lines += "*الباقي: " + both(balance.usd, balance.lbp) + "*"
+        lines += currencyLines(Currency.USD, balance.usdDebts, balance.usdPayments, balance.usd)
+        lines += ""
+        lines += currencyLines(Currency.LBP, balance.lbpDebts, balance.lbpPayments, balance.lbp)
         return lines.joinToString("\n")
     }
 
-    /** Both currencies on one line, never added together. */
-    fun both(usd: Long, lbp: Long): String =
-        Money.ltr(Money.display(usd, Currency.USD)) + "  ·  " + Money.ltr(Money.display(lbp, Currency.LBP))
+    /** One currency's three figures, under its own heading, never on a line with the other. */
+    fun currencyLines(currency: Currency, debts: Long, payments: Long, net: Long): String {
+        val head = if (currency == Currency.USD) "*دولار*" else "*ليرة*"
+        return listOf(
+            head,
+            "عليه: " + Money.ltr(Money.display(debts, currency)),
+            "دفع: " + Money.ltr(Money.display(payments, currency)),
+            "*الباقي: " + Money.ltr(Money.display(net, currency)) + "*"
+        ).joinToString("\n")
+    }
 
     // ------------------------------------------------------------------ the picture
 
     private const val W = 1080
     private const val PAD = 64f
     private const val ROW = 78f
+    private const val BLOCK = 208f
 
     private const val INK = 0xFF0A1512.toInt()
     private const val MUTED = 0xFF5A6B65.toInt()
@@ -63,7 +72,7 @@ object Statement {
     private const val CLAY = 0xFFA85C43.toInt()
     private const val HAIR = 0xFFE6EAE8.toInt()
     private const val PAGE = 0xFFFFFFFF.toInt()
-    private const val MINT_SOFT = 0xFFE8F6EF.toInt()
+    private const val PAGE_SOFT = 0xFFF5F8F6.toInt()
 
     /** The whole statement as one PNG-ready bitmap, sized to its content. */
     fun image(context: Context, customer: Customer, entries: List<Entry>, today: String): Bitmap {
@@ -73,7 +82,7 @@ object Statement {
         val bold = font(context, R.font.cairo_bold, Typeface.BOLD)
 
         val rows = timeline.size.coerceAtLeast(1)
-        val height = (330f + rows * ROW + 60f + 3 * 96f + 120f).toInt()
+        val height = (330f + rows * ROW + 60f + 2 * BLOCK + 40f + 120f).toInt()
 
         val bitmap = Bitmap.createBitmap(W, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -128,33 +137,56 @@ object Statement {
 
         y += 30f
         canvas.drawRect(PAD, y, W - PAD, y + 2f, paint(regular, 1f, HAIR).apply { style = Paint.Style.FILL })
-        y += 60f
+        y += 44f
 
-        val labels = listOf(
-            Triple("عليه", balance.usdDebts, balance.lbpDebts),
-            Triple("دفع", balance.usdPayments, balance.lbpPayments)
-        )
-        for ((label, usd, lbp) in labels) {
-            canvas.text(label, W - PAD, y, small)
-            canvas.text(both(usd, lbp), PAD, y, amount)
-            y += 58f
-        }
+        y = block(canvas, regular, bold, Currency.USD, balance.usdDebts, balance.usdPayments, balance.usd, y)
+        y += 30f
+        y = block(canvas, regular, bold, Currency.LBP, balance.lbpDebts, balance.lbpPayments, balance.lbp, y)
 
-        y += 8f
-        canvas.drawRoundRect(RectF(PAD - 16f, y - 44f, W - PAD + 16f, y + 44f), 26f, 26f, paint(regular, 1f, MINT_SOFT).apply { style = Paint.Style.FILL })
-        canvas.text("الباقي", W - PAD, y + 8f, paint(bold, 34f, MINT))
-        canvas.text(
-            both(balance.usd, balance.lbp),
-            PAD,
-            y + 12f,
-            paint(bold, 42f, if (balance.usd < 0 || balance.lbp < 0) CLAY else MINT)
-        )
-        y += 96f
-
+        y += 40f
         val footer = paint(regular, 26f, FAINT).apply { textAlign = Paint.Align.CENTER }
-        canvas.drawText("صدر من تطبيق قيد", W / 2f, y + 20f, footer)
+        canvas.drawText("صدر من تطبيق قيد", W / 2f, y, footer)
 
         return bitmap
+    }
+
+    /** One currency of the picture: a panel with its heading and its own three figures. */
+    private fun block(
+        canvas: Canvas,
+        regular: Typeface,
+        bold: Typeface,
+        currency: Currency,
+        debts: Long,
+        payments: Long,
+        net: Long,
+        top: Float
+    ): Float {
+        val panel = RectF(PAD - 18f, top, W - PAD + 18f, top + BLOCK - 26f)
+        canvas.drawRoundRect(panel, 28f, 28f, paint(regular, 1f, PAGE_SOFT).apply { style = Paint.Style.FILL })
+
+        val heading = paint(bold, 30f, MUTED)
+        canvas.text(currency.titleAr, W - PAD, top + 40f, heading)
+        canvas.text(currency.tag, PAD, top + 40f, paint(regular, 26f, FAINT))
+
+        val label = paint(regular, 28f, MUTED)
+        val value = paint(bold, 32f, INK)
+        val lines = listOf(
+            Triple("عليه", debts, INK),
+            Triple("دفع", payments, MINT),
+            Triple("الباقي", net, if (net < 0) CLAY else MINT)
+        )
+        var lineY = top + 88f
+        for ((title, figure, colour) in lines) {
+            canvas.text(title, W - PAD, lineY, label)
+            canvas.text(
+                Money.ltr(Money.display(figure, currency)),
+                PAD,
+                lineY,
+                value.apply { color = colour }
+            )
+            lineY += 42f
+        }
+        return top + BLOCK
     }
 
     private fun paint(typeface: Typeface, size: Float, color: Int): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

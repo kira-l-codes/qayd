@@ -3,6 +3,7 @@ package lb.kiral.qayd.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -33,14 +35,15 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +58,8 @@ import lb.kiral.qayd.EntryKind
 import lb.kiral.qayd.Money
 import lb.kiral.qayd.QDate
 import lb.kiral.qayd.QaydState
+import lb.kiral.qayd.ReportPeriod
+import lb.kiral.qayd.Reports
 import lb.kiral.qayd.Route
 import lb.kiral.qayd.Share
 import lb.kiral.qayd.Statement
@@ -63,7 +68,7 @@ import lb.kiral.qayd.Statement
 
 /**
  * The account of one customer as he would show it: every movement with its date, then what he took,
- * what he paid and what is left in each currency. It leaves as WhatsApp text or as one picture.
+ * what he paid and what is left, each currency in its own block so the two can never be mixed.
  */
 @Composable
 fun StatementScreen(state: QaydState, customerId: String) {
@@ -198,70 +203,190 @@ private fun StatementPreview(
             }
         }
         Spacer(Modifier.height(12.dp))
-        StatementLine("عليه", balance.usdDebts, balance.lbpDebts, colors.text, false)
-        StatementLine("دفع", balance.usdPayments, balance.lbpPayments, colors.mint, false)
-        StatementLine("الباقي", balance.usd, balance.lbp, if (balance.usd < 0 || balance.lbp < 0) colors.danger else colors.mint, true)
+        CurrencyBlock(Currency.USD, balance.usdDebts, balance.usdPayments, balance.usd)
+        Spacer(Modifier.height(10.dp))
+        CurrencyBlock(Currency.LBP, balance.lbpDebts, balance.lbpPayments, balance.lbp)
+    }
+}
+
+/** One currency of the statement: its own three figures, under its own heading. */
+@Composable
+private fun CurrencyBlock(currency: Currency, debts: Long, payments: Long, net: Long) {
+    val colors = Qayd.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.surfaceHigh)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("statement-" + currency.name.lowercase())
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CurrencyTag(currency)
+            Spacer(Modifier.width(6.dp))
+            Text(currency.titleAr, style = Type.small, color = colors.faint)
+        }
+        Spacer(Modifier.height(6.dp))
+        FigureLine("عليه", Money.format(debts, currency) + " " + currency.tag, colors.text, false)
+        FigureLine("دفع", Money.format(payments, currency) + " " + currency.tag, colors.mint, false)
+        FigureLine(
+            "الباقي",
+            Money.format(net, currency) + " " + currency.tag,
+            if (net < 0) colors.danger else colors.mint,
+            true
+        )
     }
 }
 
 @Composable
-private fun StatementLine(label: String, usd: Long, lbp: Long, tint: androidx.compose.ui.graphics.Color, emphasis: Boolean) {
+private fun FigureLine(label: String, value: String, tint: Color, emphasis: Boolean) {
     val colors = Qayd.colors
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 5.dp),
+        Modifier.fillMaxWidth().padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, style = Type.small, color = colors.faint)
         Spacer(Modifier.weight(1f))
         Text(
-            Money.ltr(Money.display(usd, Currency.USD)),
+            Money.ltr(value),
             style = if (emphasis) Type.row else Type.amountSmall,
             color = tint
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            Money.ltr(Money.display(lbp, Currency.LBP)),
-            style = if (emphasis) Type.amountSmall else Type.small,
-            color = if (emphasis) colors.sand else colors.sand.copy(alpha = 0.8f)
         )
     }
 }
 
 // --------------------------------------------------------------------------- reports
 
-/** Every debt grouped by the category it was given, in both currencies. */
+/** التقارير: what is owed, what came in, where the debts sit and whether collection keeps up. */
 @Composable
-fun ReportsScreen(state: QaydState) {
+fun ReportsTab(state: QaydState) {
     val colors = Qayd.colors
+    val today = QDate.todayIso()
     val listState = rememberLazyListState()
     val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val reports = remember(state.entries, state.settings.categories) { state.reportByCategory() }
+    val period = state.reportPeriod
+    val summary = remember(state.customers, state.entries) { Reports.summary(state.customers, state.entries, today) }
+    val reports = remember(state.entries, state.settings.categories, period) { state.reportByCategory(period) }
+    val debtors = remember(state.customers, state.entries) { Reports.topDebtors(state.customers, state.entries) }
+    val months = remember(state.entries) { Reports.months(state.entries, today) }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().testTag("reports"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusTop + 94.dp, bottom = 60.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusTop + 142.dp, bottom = 200.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(reports, key = { it.name.ifBlank { "none" } }) { report ->
-                CategoryReportRow(report)
+            item(key = "summary") { SummaryCard(summary) }
+            item(key = "categories-label") { SectionLabel("الديون بحسب الفئة") }
+            items(reports, key = { "cat-" + it.name }) { report -> CategoryReportRow(report) }
+            item(key = "debtors-label") { SectionLabel("أكثر خمسة مدينين") }
+            items(debtors, key = { "top-" + it.customer.id }) { debtor ->
+                DebtorRow(debtor)
             }
-            if (reports.isEmpty()) {
-                item(key = "empty") {
-                    EmptyState(title = "لا ديون بعد", hint = "كل دين يُسجَّل بفئة، وهنا تُجمع الفئات")
+            if (debtors.isEmpty()) {
+                item(key = "no-debtors") {
+                    Text("لا أحد مدين الآن", style = Type.body, color = colors.faint, modifier = Modifier.padding(8.dp))
                 }
             }
+            item(key = "months-label") { SectionLabel("شهر بشهر: دين جديد مقابل الدفعات") }
+            item(key = "months") { MonthsCard(months) }
         }
+
         GlassHeader(
             title = "التقارير",
-            subtitle = "الديون بحسب الفئة",
+            subtitle = period.labelAr,
             scrolled = scrolled,
-            onBack = { state.back() },
             showSearch = false,
-            modifier = Modifier.align(Alignment.TopCenter)
+            onMenu = { state.showMenu = true },
+            modifier = Modifier.align(Alignment.TopCenter),
+            bottom = {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ReportPeriod.entries.forEach { option ->
+                        FilterChip(
+                            label = option.labelAr,
+                            selected = option == period,
+                            onClick = { state.reportPeriod = option },
+                            testTag = "period-" + option.name.lowercase()
+                        )
+                    }
+                }
+            }
         )
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    val colors = Qayd.colors
+    Text(
+        text,
+        style = Type.label,
+        color = colors.muted,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)
+    )
+}
+
+@Composable
+private fun SummaryCard(summary: Reports.Summary) {
+    val colors = Qayd.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(colors.surface)
+            .border(1.dp, colors.hairline, RoundedCornerShape(24.dp))
+            .padding(16.dp)
+            .testTag("report-summary")
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("المجموع المتبقّي", style = Type.small, color = colors.muted)
+            Spacer(Modifier.weight(1f))
+            Text(customersLabel(summary.owingCount), style = Type.small, color = colors.faint)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(Money.ltr(Money.display(summary.owedUsd, Currency.USD)), style = Type.display, color = colors.mint)
+            Spacer(Modifier.width(14.dp))
+            Text(Money.ltr(Money.display(summary.owedLbp, Currency.LBP)), style = Type.row, color = colors.sand)
+        }
+        Spacer(Modifier.height(14.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline))
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("محصّل هذا الشهر", style = Type.small, color = colors.muted)
+            Spacer(Modifier.weight(1f))
+            Text(Money.ltr(Money.display(summary.collectedUsd, Currency.USD)), style = Type.amountSmall, color = colors.mint)
+            Spacer(Modifier.width(12.dp))
+            Text(Money.ltr(Money.display(summary.collectedLbp, Currency.LBP)), style = Type.small, color = colors.sand)
+        }
+    }
+}
+
+@Composable
+private fun DebtorRow(debtor: Reports.TopDebtor) {
+    val colors = Qayd.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(colors.surface)
+            .border(1.dp, colors.hairline, RoundedCornerShape(18.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(debtor.customer.name, style = Type.body.copy(fontWeight = FontWeight.Bold), color = colors.text, modifier = Modifier.weight(1f))
+        if (debtor.usd > 0L) {
+            Text(Money.ltr(Money.display(debtor.usd, Currency.USD)), style = Type.amountSmall, color = colors.mint)
+            Spacer(Modifier.width(10.dp))
+        }
+        if (debtor.lbp > 0L) {
+            Text(Money.ltr(Money.display(debtor.lbp, Currency.LBP)), style = Type.small, color = colors.sand)
+        }
     }
 }
 
@@ -291,6 +416,71 @@ private fun CategoryReportRow(report: CategoryReport) {
             Spacer(Modifier.width(12.dp))
             Text(Money.ltr(Money.display(report.lbp, Currency.LBP)), style = Type.small, color = colors.sand)
         }
+    }
+}
+
+/** Six months of new debt against what came in, each currency scaled against its own biggest month. */
+@Composable
+private fun MonthsCard(months: List<Reports.MonthLine>) {
+    val colors = Qayd.colors
+    if (months.isEmpty()) return
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(colors.surface)
+            .border(1.dp, colors.hairline, RoundedCornerShape(24.dp))
+            .padding(16.dp)
+            .testTag("report-months")
+    ) {
+        MonthBlock("بالدولار", months.map { it.label to (it.debtUsd to it.payUsd) }, Currency.USD)
+        Spacer(Modifier.height(16.dp))
+        MonthBlock("بالليرة", months.map { it.label to (it.debtLbp to it.payLbp) }, Currency.LBP)
+    }
+}
+
+@Composable
+private fun MonthBlock(title: String, rows: List<Pair<String, Pair<Long, Long>>>, currency: Currency) {
+    val colors = Qayd.colors
+    val biggest = rows.maxOfOrNull { maxOf(it.second.first, it.second.second) } ?: 0L
+    Column(Modifier.fillMaxWidth()) {
+        Text(title, style = Type.small, color = colors.faint)
+        Spacer(Modifier.height(8.dp))
+        for ((label, values) in rows) {
+            val (debt, pay) = values
+            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, style = Type.small, color = colors.muted, modifier = Modifier.width(64.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Bar(fraction = if (biggest <= 0L) 0f else debt.toFloat() / biggest, color = colors.clay)
+                    Bar(fraction = if (biggest <= 0L) 0f else pay.toFloat() / biggest, color = colors.mint)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(Money.ltr(Money.display(debt, currency)), style = Type.small, color = colors.clay)
+                    Text(Money.ltr(Money.display(pay, currency)), style = Type.small, color = colors.mint)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Bar(fraction: Float, color: Color) {
+    val colors = Qayd.colors
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(5.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(colors.surfaceHigh)
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .height(5.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(color)
+        )
     }
 }
 

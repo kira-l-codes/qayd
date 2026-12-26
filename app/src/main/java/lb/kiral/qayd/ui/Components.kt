@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Edit
@@ -102,6 +103,7 @@ import lb.kiral.qayd.EntryKind
 import lb.kiral.qayd.Ledger
 import lb.kiral.qayd.Money
 import lb.kiral.qayd.QDate
+import lb.kiral.qayd.Sound
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -275,7 +277,7 @@ fun RoundIconButton(icon: ImageVector, description: String, onClick: () -> Unit,
             .size(44.dp)
             .pressScale(interaction)
             .clip(CircleShape)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null, onClick = ticked(onClick)),
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, description, tint = tint ?: colors.muted, modifier = Modifier.size(22.dp))
@@ -301,7 +303,7 @@ fun PillButton(
         modifier = modifier
             .pressScale(interaction)
             .clip(shaped)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, onClick = ticked(onClick))
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
         shape = shaped,
         color = if (filled) colors.mint else colors.surfaceHigh,
@@ -310,7 +312,8 @@ fun PillButton(
         shadowElevation = if (filled) 14.dp else 0.dp
     ) {
         Row(
-            Modifier.padding(horizontal = 22.dp, vertical = 15.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 15.dp),
+            horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (icon != null) {
@@ -443,7 +446,7 @@ fun CustomerRow(
             .clip(RoundedCornerShape(22.dp))
             .background(colors.surface)
             .border(1.dp, colors.hairline, RoundedCornerShape(22.dp))
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, onClick = ticked(onClick))
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -585,6 +588,12 @@ private fun BalanceFigure(
     }
 }
 
+/** "دين · أجهزة", or «دفعة · —» when the movement carries no category. */
+fun kindLine(entry: Entry): String {
+    val kind = if (entry.kind == EntryKind.DEBT) "دين" else "دفعة"
+    return kind + " · " + entry.category.ifBlank { "—" }
+}
+
 /**
  * A debt or a payment in the customer's one timeline. The row itself stays neutral: only the figure
  * and the arrow carry the direction, a debt in clay and a payment in mint, and the + and − stay so the
@@ -636,9 +645,14 @@ fun EntryRow(
             Spacer(Modifier.height(2.dp))
             Text(
                 if (customerName == null) {
-                    QDate.format(entry.date)
+                    kindLine(entry) + " · " + QDate.format(entry.date)
                 } else {
-                    entry.note.ifBlank { if (isPayment) "دفعة" else "دين" } + " · " + QDate.format(entry.date)
+                    listOfNotNull(
+                        if (isPayment) "دفعة" else "دين",
+                        entry.category.ifBlank { null },
+                        entry.note.ifBlank { null },
+                        QDate.format(entry.date)
+                    ).joinToString(" · ")
                 },
                 style = Type.small,
                 color = colors.faint,
@@ -690,7 +704,7 @@ fun Keypad(onKey: (String) -> Unit, onBackspace: () -> Unit, modifier: Modifier 
                     .pressScale(interaction)
                     .clip(RoundedCornerShape(20.dp))
                     .background(colors.surfaceHigh)
-                    .clickable(interactionSource = interaction, indication = null, onClick = onBackspace)
+                    .clickable(interactionSource = interaction, indication = null, onClick = ticked(onBackspace))
                     .testTag("keypad-backspace"),
                 contentAlignment = Alignment.Center
             ) {
@@ -834,6 +848,20 @@ fun OverlaySheet(
     }
 }
 
+/** Whether the app may tick under the finger; the switch lives in the settings sheet. */
+val LocalSoundOn = androidx.compose.runtime.staticCompositionLocalOf { true }
+
+/** The click the app makes: the same handler everywhere, with the tick when it is on. */
+@Composable
+fun ticked(onClick: () -> Unit): () -> Unit {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val on = LocalSoundOn.current
+    return {
+        if (on) Sound.tick(context)
+        onClick()
+    }
+}
+
 /** A plain row of an overlay: an icon, a label, and an optional trailing value. */
 @Composable
 fun SheetAction(
@@ -849,7 +877,7 @@ fun SheetAction(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .clickable(onClick = ticked(onClick))
             .padding(horizontal = 10.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1083,13 +1111,13 @@ fun DangerPillButton(text: String, onClick: () -> Unit, modifier: Modifier = Mod
         modifier = modifier
             .pressScale(interaction)
             .clip(CircleShape)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null, onClick = ticked(onClick)),
         shape = CircleShape,
         color = colors.danger,
         contentColor = Color.White
     ) {
         Row(
-            Modifier.padding(horizontal = 20.dp, vertical = 15.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 15.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1105,7 +1133,8 @@ fun DangerPillButton(text: String, onClick: () -> Unit, modifier: Modifier = Mod
 enum class NavDestination(val label: String, val icon: ImageVector) {
     HOME("الرئيسية", Icons.Rounded.Home),
     CUSTOMERS("الزبائن", Icons.Rounded.People),
-    DEBTS("الديون", Icons.Rounded.ReceiptLong)
+    DEBTS("الديون", Icons.Rounded.ReceiptLong),
+    REPORTS("التقارير", Icons.Rounded.Insights)
 }
 
 /**
@@ -1136,7 +1165,7 @@ fun QaydNavBar(current: NavDestination, onSelect: (NavDestination) -> Unit, modi
                         .pressScale(interaction, pressed = 0.94f)
                         .clip(CircleShape)
                         .background(if (selected) colors.mint else Color.Transparent)
-                        .clickable(interactionSource = interaction, indication = null) { onSelect(destination) }
+                        .clickable(interactionSource = interaction, indication = null, onClick = ticked { onSelect(destination) })
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                         .testTag("nav-" + destination.name.lowercase()),
                     verticalAlignment = Alignment.CenterVertically
@@ -1185,7 +1214,7 @@ fun FilterChip(
             .clip(CircleShape)
             .background(if (selected) colors.mintSoft else colors.surface)
             .border(1.dp, if (selected) colors.mint.copy(alpha = 0.45f) else colors.hairline, CircleShape)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, onClick = ticked(onClick))
             .padding(horizontal = 14.dp, vertical = 9.dp)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
     ) {
@@ -1221,7 +1250,7 @@ fun CategoryChips(
                     .clip(CircleShape)
                     .background(if (chosen) colors.mint else colors.surfaceHigh)
                     .border(1.dp, if (chosen) Color.Transparent else colors.hairline, CircleShape)
-                    .clickable { onSelect(name) }
+                    .clickable(onClick = ticked { onSelect(name) })
                     .padding(horizontal = 14.dp, vertical = 9.dp)
                     .testTag("category-" + name),
                 contentAlignment = Alignment.Center
