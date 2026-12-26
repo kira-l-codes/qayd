@@ -154,6 +154,8 @@ class ScreenTest {
         shot("08-file-scrolled-dark")
         compose.runOnIdle { mode = ThemeMode.OLED }
         shot("09-file-scrolled-oled")
+        compose.runOnIdle { mode = ThemeMode.LIGHT }
+        shot("10-file-scrolled-light")
     }
 
     @Test
