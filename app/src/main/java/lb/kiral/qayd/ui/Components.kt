@@ -575,7 +575,7 @@ private fun BalanceFigure(
         Spacer(Modifier.height(2.dp))
         Text(
             Money.ltr(value),
-            style = if (emphasis) Type.row else Type.amountSmall,
+            style = if (emphasis) Type.row.copy(fontSize = 20.sp, lineHeight = 26.sp) else Type.amountSmall,
             color = color,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
