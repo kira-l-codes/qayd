@@ -25,7 +25,7 @@ class LedgerTest {
 
     @Test
     fun balanceIsDebtsMinusPaymentsPerCurrency() {
-        val balance = Ledger.balance("c1", entries)
+        val balance = Balances.balance("c1", entries)
         assertEquals(40000L, balance.usd)
         assertEquals(60000000L, balance.lbp)
         assertEquals(50000L, balance.usdDebts)
@@ -36,21 +36,21 @@ class LedgerTest {
 
     @Test
     fun oneCurrencyNeverLeaksIntoTheOther() {
-        val balance = Ledger.balance("c2", entries)
+        val balance = Balances.balance("c2", entries)
         assertEquals(12000L, balance.usd)
         assertEquals(0L, balance.lbp)
     }
 
     @Test
     fun aCustomerWhoPaidEverythingOwesNothing() {
-        val balance = Ledger.balance("c3", entries)
+        val balance = Balances.balance("c3", entries)
         assertEquals(0L, balance.usd)
         assertTrue(!balance.owesSomething)
     }
 
     @Test
     fun totalsAddEveryCustomerApartPerCurrency() {
-        val totals = Ledger.totals(listOf(ahmed, ali, sami), entries)
+        val totals = Balances.totals(listOf(ahmed, ali, sami), entries)
         assertEquals(52000L, totals.usd)
         assertEquals(60000000L, totals.lbp)
         assertEquals(2, totals.owing)
@@ -59,14 +59,14 @@ class LedgerTest {
     @Test
     fun anOverpaymentShowsAsANegativeBalance() {
         val extra = entries + Entry("e9", "c2", EntryKind.PAYMENT, 20000L, Currency.USD, "2026-12-24")
-        val balance = Ledger.balance("c2", extra)
+        val balance = Balances.balance("c2", extra)
         assertEquals(-8000L, balance.usd)
         assertTrue(!balance.owesSomething)
     }
 
     @Test
     fun timelineIsNewestFirstWithDebtsAndPaymentsTogether() {
-        val timeline = Ledger.timeline("c1", entries)
+        val timeline = Balances.timeline("c1", entries)
         assertEquals(listOf("e5", "e4", "e3", "e2", "e1"), timeline.map { it.id })
     }
 
@@ -76,12 +76,12 @@ class LedgerTest {
             Entry("a", "c1", EntryKind.DEBT, 100L, Currency.USD, "2026-12-20", createdAt = 1L),
             Entry("b", "c1", EntryKind.PAYMENT, 100L, Currency.USD, "2026-12-20", createdAt = 2L)
         )
-        assertEquals(listOf("b", "a"), Ledger.timeline("c1", sameDay).map { it.id })
+        assertEquals(listOf("b", "a"), Balances.timeline("c1", sameDay).map { it.id })
     }
 
     @Test
     fun theFileShowsTheDateOfTheLastDebtNotTheLastPayment() {
-        assertEquals("2026-12-18", Ledger.lastDebtDate("c1", entries))
-        assertNull(Ledger.lastDebtDate("missing", entries))
+        assertEquals("2026-12-18", Balances.lastDebtDate("c1", entries))
+        assertNull(Balances.lastDebtDate("missing", entries))
     }
 }

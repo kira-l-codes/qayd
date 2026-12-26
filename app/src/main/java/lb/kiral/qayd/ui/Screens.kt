@@ -90,7 +90,7 @@ fun DebtsFileScreen(state: QaydState) {
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
-    val totals = Ledger.totals(state.customers, state.entries)
+    val totals = Balances.totals(state.customers, state.entries)
     val visible = remember(state.customers, state.query) {
         if (state.query.isBlank()) {
             state.customers
@@ -174,8 +174,8 @@ fun DebtsFileScreen(state: QaydState) {
             items(visible, key = { it.id }) { customer ->
                 CustomerRow(
                     customer = customer,
-                    balance = Ledger.balance(customer.id, state.entries),
-                    lastDebtDate = Ledger.lastDebtDate(customer.id, state.entries),
+                    balance = Balances.balance(customer.id, state.entries),
+                    lastDebtDate = Balances.lastDebtDate(customer.id, state.entries),
                     onClick = { state.route = Route.Customer(customer.id) }
                 )
             }
@@ -265,8 +265,8 @@ fun CustomerScreen(state: QaydState, customerId: String) {
         LaunchedEffect(customerId) { state.route = Route.Home }
         return
     }
-    val balance = Ledger.balance(customerId, state.entries)
-    val timeline = Ledger.timeline(customerId, state.entries)
+    val balance = Balances.balance(customerId, state.entries)
+    val timeline = Balances.timeline(customerId, state.entries)
     val listState = rememberLazyListState()
     val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()

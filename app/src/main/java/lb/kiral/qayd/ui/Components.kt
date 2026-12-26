@@ -4,6 +4,7 @@ package lb.kiral.qayd.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -75,6 +76,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -120,6 +122,7 @@ fun AppBackground(content: @Composable BoxScope.() -> Unit) {
 @Composable
 fun GlassHeader(
     title: String,
+    modifier: Modifier = Modifier,
     subtitle: String? = null,
     scrolled: Boolean = false,
     onBack: (() -> Unit)? = null,
@@ -139,7 +142,7 @@ fun GlassHeader(
         label = "glass"
     )
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
@@ -313,7 +316,7 @@ fun CurrencyTag(currency: Currency, modifier: Modifier = Modifier) {
 /** The one card the shopkeeper reads first: what he is owed, in dollars as the hero and lira under it. */
 @Composable
 fun TotalsCard(
-    totals: Ledger.Totals,
+    totals: Balances.Totals,
     lastExportAt: Long,
     onExport: () -> Unit,
     modifier: Modifier = Modifier
@@ -397,7 +400,7 @@ private fun OwingBadge(count: Int) {
 @Composable
 fun CustomerRow(
     customer: Customer,
-    balance: Ledger.CustomerBalance,
+    balance: Balances.CustomerBalance,
     lastDebtDate: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -724,8 +727,8 @@ fun ToastLine(message: String?, onGone: () -> Unit, modifier: Modifier = Modifie
     val colors = Qayd.colors
     AnimatedVisibility(
         visible = message != null,
-        enter = fadeIn(animationSpec = Motion.enter) + expandVertically(animationSpec = Motion.enter),
-        exit = fadeOut(animationSpec = Motion.exit) + shrinkVertically(animationSpec = Motion.exit),
+        enter = fadeIn(animationSpec = Motion.enter) + expandVertically(animationSpec = tween<IntSize>(220)),
+        exit = fadeOut(animationSpec = Motion.exit) + shrinkVertically(animationSpec = tween<IntSize>(160)),
         modifier = modifier
     ) {
         if (message != null) {

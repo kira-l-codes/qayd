@@ -4,7 +4,7 @@ package lb.kiral.qayd
  * The arithmetic of the file: what one customer owes, what the whole shop is owed, and the order
  * the timeline is read in. Currencies are counted apart and never added to each other.
  */
-object Ledger {
+object Balances {
 
     data class Totals(val usd: Long, val lbp: Long, val owing: Int)
 

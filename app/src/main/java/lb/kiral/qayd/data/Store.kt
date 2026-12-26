@@ -74,8 +74,8 @@ class Store(private val dir: File) {
             val aside = File(ledgerFile.parentFile, "qayd.json.damaged-${System.currentTimeMillis()}")
             runCatching { ledgerFile.copyTo(aside, overwrite = true) }
         }
-        damaged -= ledgerFile.name
-        newer -= ledgerFile.name
+        damaged.remove(ledgerFile.name)
+        newer.remove(ledgerFile.name)
         ledgerFile.delete()
         return writeText(ledgerFile, ledgerToJson(ledger))
     }
