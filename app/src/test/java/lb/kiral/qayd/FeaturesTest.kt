@@ -1,0 +1,188 @@
+package lb.kiral.qayd
+
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import lb.kiral.qayd.data.Store
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * The four things added for 1.3.0, at the level where they can be wrong: the statement's words, who
+ * counts as late, what a category carries, and a file written by 1.2.0 opening without loss.
+ */
+@RunWith(AndroidJUnit4::class)
+class FeaturesTest {
+
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val today = "2026-12-26"
+
+    private fun customer(id: String = "c1", promise: String = "") = Customer(
+        id = id,
+        name = "أحمد صبّاح",
+        phone = "70123456",
+        promiseDate = promise,
+        createdAt = 1L
+    )
+
+    private fun debt(id: String, amount: Long, currency: Currency, date: String, category: String = "", customerId: String = "c1") =
+        Entry(id, customerId, EntryKind.DEBT, amount, currency, date, "", 1L, category)
+
+    private fun payment(id: String, amount: Long, currency: Currency, date: String, customerId: String = "c1") =
+        Entry(id, customerId, EntryKind.PAYMENT, amount, currency, date, "", 2L)
+
+    // ------------------------------------------------------------------ the statement
+
+    @Test
+    fun theStatementSaysEveryMovementAndTheThreeFigures() {
+        val entries = listOf(
+            debt("e1", 30_000L, Currency.USD, "2026-12-02", "أجهزة"),
+            debt("e2", 130_000_000L, Currency.LBP, "2026-12-18", "قطع"),
+            payment("e3", 70_000_000L, Currency.LBP, "2026-12-20")
+        )
+        val text = Statement.text(customer(), entries, today)
+        assertTrue(text.contains("كشف حساب: أحمد صبّاح"))
+        assertTrue(text.contains("70123456"))
+        assertTrue(text.contains("26/12/2026"))
+        // Every movement, oldest first, with its date, kind, amount and category.
+        assertTrue(text.contains("02/12/2026 · دين · $300 · أجهزة"))
+        assertTrue(text.contains("18/12/2026 · دين · 1,300,000 ل.ل · قطع"))
+        assertTrue(text.contains("20/12/2026 · دفعة · 700,000 ل.ل"))
+        val debtLine = text.indexOf("02/12/2026")
+        val paymentLine = text.indexOf("20/12/2026")
+        assertTrue("the statement runs oldest first", debtLine < paymentLine)
+        // The three figures, in both currencies, never added together.
+        assertTrue(text.contains("عليه: $300  ·  1,300,000 ل.ل"))
+        assertTrue(text.contains("دفع: $0  ·  700,000 ل.ل"))
+        assertTrue(text.contains("الباقي: $300  ·  600,000 ل.ل"))
+    }
+
+    @Test
+    fun theStatementPictureIsDrawn() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val entries = listOf(
+            debt("e1", 30_000L, Currency.USD, "2026-12-02", "أجهزة"),
+            debt("e2", 130_000_000L, Currency.LBP, "2026-12-18", "قطع"),
+            payment("e3", 70_000_000L, Currency.LBP, "2026-12-20")
+        )
+        val bitmap: Bitmap = Statement.image(context, customer(promise = "2026-12-10"), entries, today)
+        assertTrue("the picture has width", bitmap.width >= 1000)
+        assertTrue("the picture has height", bitmap.height > 600)
+        val file = File("build/screenshots/21-statement-image.png")
+        file.parentFile?.mkdirs()
+        FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue("the picture is a file", file.length() > 5_000)
+    }
+
+    // ------------------------------------------------------------------ promises
+
+    @Test
+    fun onlyTheLateOnesWhoStillOweAreOverdue() {
+        val customers = listOf(
+            customer("c1", promise = "2026-12-20"),      // late, owes
+            customer("c2", promise = "2026-12-30"),      // promised, not yet due
+            customer("c3", promise = "2026-12-01"),      // late but settled
+            customer("c4", promise = "")                 // never promised
+        )
+        val entries = listOf(
+            debt("e1", 30_000L, Currency.USD, "2026-12-02", customerId = "c1"),
+            debt("e2", 100_000_000L, Currency.LBP, "2026-12-02", customerId = "c1"),
+            debt("e3", 10_000L, Currency.USD, "2026-12-02", customerId = "c2"),
+            debt("e4", 5_000L, Currency.USD, "2026-11-02", customerId = "c3"),
+            payment("e5", 5_000L, Currency.USD, "2026-11-10", customerId = "c3"),
+            debt("e6", 7_000L, Currency.USD, "2026-12-02", customerId = "c4")
+        )
+        val overdue = Balances.overdue(customers, entries, today)
+        assertEquals(1, overdue.count)
+        assertEquals("c1", overdue.customers.first().id)
+        assertEquals(30_000L, overdue.usd)
+        assertEquals(100_000_000L, overdue.lbp)
+        assertEquals(6L, Balances.daysLate("2026-12-20", today))
+        assertEquals(0L, Balances.daysLate("2026-12-30", today))
+    }
+
+    // ------------------------------------------------------------------ categories
+
+    @Test
+    fun theReportGroupsDebtsByCategoryAndLeavesPaymentsOut() {
+        val state = QaydState(Store(folder.newFolder()))
+        state.load()
+        state.addCustomer("أحمد صبّاح", "70123456", "")
+        val id = state.customers.first().id
+        state.saveEntry(id, EntryKind.DEBT, 30_000L, Currency.USD, "2026-12-02", "", category = "أجهزة")
+        state.saveEntry(id, EntryKind.DEBT, 20_000L, Currency.USD, "2026-12-03", "", category = "أجهزة")
+        state.saveEntry(id, EntryKind.DEBT, 100_000_000L, Currency.LBP, "2026-12-04", "", category = "قطع")
+        state.saveEntry(id, EntryKind.PAYMENT, 10_000L, Currency.USD, "2026-12-05", "")
+        state.saveEntry(id, EntryKind.DEBT, 5_000L, Currency.USD, "2026-12-06", "")
+
+        val report = state.reportByCategory()
+        val devices = report.first { it.name == "أجهزة" }
+        assertEquals(2, devices.count)
+        assertEquals(50_000L, devices.usd)
+        assertEquals(0L, devices.lbp)
+        val parts = report.first { it.name == "قطع" }
+        assertEquals(100_000_000L, parts.lbp)
+        // A debt written without a category is still counted, under its own line.
+        assertEquals(1, report.first { it.name.isBlank() }.count)
+        // The last category he used is the one offered next time.
+        assertEquals("قطع", state.settings.lastCategory)
+
+        state.renameCategory("قطع", "بضاعة")
+        assertEquals("بضاعة", state.entries.first { it.category == "بضاعة" }.category)
+        state.deleteCategory("بضاعة")
+        assertTrue(state.settings.categories.none { it == "بضاعة" })
+        // Removing it from the list does not touch the debts already written under it.
+        assertEquals(1, state.entries.count { it.category == "بضاعة" })
+    }
+
+    // ------------------------------------------------------------------ the file from 1.2.0
+
+    @Test
+    fun aFileFromBeforeCategoriesOpensWithEverythingInIt() {
+        val dir = folder.newFolder()
+        val old = """
+            {"format":1,"app":"qayd","customers":[
+              {"id":"c1","name":"أحمد صبّاح","phone":"70123456","notes":"قهوة","createdAt":5}
+            ],"entries":[
+              {"id":"e1","customerId":"c1","kind":"DEBT","amount":30000,"currency":"USD","date":"2026-12-02","note":"بضاعة","createdAt":6},
+              {"id":"e2","customerId":"c1","kind":"PAYMENT","amount":70000000,"currency":"LBP","date":"2026-12-20","note":"","createdAt":7}
+            ]}
+        """.trimIndent()
+        File(dir, "qayd.json").writeText(old)
+        File(dir, "settings.json").writeText("""{"theme":"light","lastExportAt":9}""")
+
+        val store = Store(dir)
+        val ledger = store.loadLedger()
+        assertEquals(1, ledger.customers.size)
+        assertEquals(2, ledger.entries.size)
+        assertEquals(30_000L, ledger.entries.first { it.id == "e1" }.amount)
+        assertEquals(70_000_000L, ledger.entries.first { it.id == "e2" }.amount)
+        assertEquals("", ledger.customers.first().promiseDate)
+        assertEquals("", ledger.entries.first().category)
+
+        val settings = store.loadSettings()
+        assertEquals("light", settings.theme)
+        assertEquals(QAYD_DEFAULT_CATEGORIES, settings.categories)
+
+        // A promise and a category written by this version come back, and the old records stay put.
+        val withNew = ledger.copy(
+            customers = ledger.customers.map { it.copy(promiseDate = "2026-12-20") },
+            entries = ledger.entries.map { if (it.id == "e1") it.copy(category = "أجهزة") else it }
+        )
+        assertTrue(store.saveLedger(withNew))
+        val again = store.loadLedger()
+        assertEquals("2026-12-20", again.customers.first().promiseDate)
+        assertEquals("أجهزة", again.entries.first { it.id == "e1" }.category)
+        assertEquals(2, again.entries.size)
+        assertEquals(30_000L, again.entries.first { it.id == "e1" }.amount)
+    }
+}

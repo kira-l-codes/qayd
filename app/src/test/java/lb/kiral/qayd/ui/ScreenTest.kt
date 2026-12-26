@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -320,5 +321,96 @@ class ScreenTest {
         compose.onNodeWithTag("debts-list").assertExists()
         compose.onNodeWithText("8 حركات", substring = true).assertExists()
         shot("14-debts-after-add-dark")
+    }
+
+    @Test
+    fun theStatementOfACustomer() {
+        val state = seeded()
+        val ahmed = state.customers.first { it.name == "أحمد صبّاح" }.id
+        state.entries.firstOrNull { it.customerId == ahmed && it.kind == EntryKind.DEBT }?.let { first ->
+            state.saveEntry(ahmed, EntryKind.DEBT, first.amount, first.currency, first.date, first.note, first.id, category = "أجهزة")
+        }
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.onNodeWithTag("nav-customers").performClick()
+        compose.onNodeWithText("أحمد صبّاح", substring = true).performClick()
+        compose.onNodeWithTag("open-statement").performClick()
+        compose.waitForIdle()
+        assertTrue(state.route is Route.Statement)
+        compose.onNodeWithTag("statement").assertExists()
+        compose.onNodeWithText("كشف حساب", substring = true).assertExists()
+        compose.onNodeWithText("عليه", substring = true).assertExists()
+        compose.onNodeWithText("الباقي", substring = true).assertExists()
+        compose.onNodeWithTag("share-image").assertExists()
+        compose.onNodeWithTag("share-text").assertExists()
+        shot("22-statement-dark")
+    }
+
+    @Test
+    fun aPromiseThatPassedShowsOnTheHomePage() {
+        val state = seeded()
+        val ahmed = state.customers.first { it.name == "أحمد صبّاح" }.id
+        state.setPromise(ahmed, "2026-12-10")
+        assertEquals("2026-12-10", state.customers.first { it.id == ahmed }.promiseDate)
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.onNodeWithTag("overdue-card").assertExists()
+        compose.onNodeWithText("وعود متأخرة", substring = true).assertExists()
+        shot("23-home-overdue-dark")
+        compose.onNodeWithTag("overdue-card").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("overdue-" + ahmed).assertExists()
+        shot("24-overdue-sheet-dark")
+        compose.onNodeWithTag("overdue-" + ahmed).performClick()
+        compose.waitForIdle()
+        assertTrue(state.route is Route.Customer)
+    }
+
+    @Test
+    fun aCategoryIsChosenForADebt() {
+        val state = seeded()
+        val sami = state.customers.first { it.name == "سامي ناصر" }.id
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.onNodeWithTag("nav-customers").performClick()
+        compose.onNodeWithText("سامي ناصر", substring = true).performClick()
+        compose.onNodeWithTag("add-debt").performClick()
+        compose.onNodeWithTag("category-أجهزة").performClick()
+        listOf("4", "0").forEach { compose.onNodeWithTag("key-$it").performClick() }
+        shot("25-entry-category-dark")
+        compose.onNodeWithTag("save-entry").performClick()
+        compose.waitForIdle()
+        val saved = state.entries.first { it.customerId == sami }
+        assertEquals("أجهزة", saved.category)
+        assertEquals("أجهزة", state.settings.lastCategory)
+    }
+
+    @Test
+    fun theReportOfCategories() {
+        val state = seeded()
+        val ahmed = state.customers.first { it.name == "أحمد صبّاح" }.id
+        val ali = state.customers.first { it.name == "علي حسن" }.id
+        state.saveEntry(ahmed, EntryKind.DEBT, 30_000L, Currency.USD, "2026-12-02", "بضاعة", category = "أجهزة")
+        state.saveEntry(ahmed, EntryKind.DEBT, 20_000L, Currency.USD, "2026-12-10", "شاحن", category = "أجهزة")
+        state.saveEntry(ali, EntryKind.DEBT, 12_000L, Currency.USD, "2026-12-21", "", category = "قطع")
+        state.route = Route.Reports
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.waitForIdle()
+        compose.onNodeWithTag("reports").assertExists()
+        compose.onNodeWithText("أجهزة", substring = true).assertExists()
+        compose.onNodeWithText("قطع", substring = true).assertExists()
+        shot("26-reports-dark")
+    }
+
+    @Test
+    fun searchFromTheTopFindsByPhone() {
+        val state = seeded()
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.onNodeWithContentDescription("بحث").performClick()
+        compose.waitForIdle()
+        assertEquals(Tab.CUSTOMERS, state.tab)
+        assertTrue(state.searchOpen)
+        compose.onNodeWithTag("search-field").performTextInput("03987654")
+        compose.waitForIdle()
+        compose.onNodeWithText("علي حسن", substring = true).assertExists()
+        compose.onNodeWithText("أحمد صبّاح", substring = true).assertDoesNotExist()
+        shot("27-search-dark")
     }
 }
