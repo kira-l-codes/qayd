@@ -28,7 +28,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -44,16 +47,18 @@ fun SplashScreen(onDone: () -> Unit) {
     val write = remember { Animatable(0f) }
     val rule = remember { Animatable(0f) }
     val glint = remember { Animatable(0f) }
+    val credit = remember { Animatable(0f) }
     val fade = remember { Animatable(1f) }
     val lift = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
-        write.animateTo(1f, tween(durationMillis = 620, easing = FastOutSlowInEasing))
-        rule.animateTo(1f, tween(durationMillis = 200, easing = FastOutSlowInEasing))
-        glint.animateTo(1f, tween(durationMillis = 280))
-        delay(40)
-        lift.animateTo(1f, tween(durationMillis = 220))
-        fade.animateTo(0f, tween(durationMillis = 170))
+        write.animateTo(1f, tween(durationMillis = 560, easing = FastOutSlowInEasing))
+        rule.animateTo(1f, tween(durationMillis = 170, easing = FastOutSlowInEasing))
+        credit.animateTo(1f, tween(durationMillis = 200))
+        glint.animateTo(1f, tween(durationMillis = 230))
+        delay(70)
+        lift.animateTo(1f, tween(durationMillis = 180))
+        fade.animateTo(0f, tween(durationMillis = 160))
         onDone()
     }
 
@@ -137,6 +142,20 @@ fun SplashScreen(onDone: () -> Unit) {
                     }
                     .clip(RoundedCornerShape(1.dp))
                     .background(colors.mint.copy(alpha = 0.85f))
+            )
+
+            Spacer(Modifier.height(16.dp))
+
+            // The maker's line, as quiet as it is on his other app.
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = colors.faint)) { append("made by ") }
+                    withStyle(SpanStyle(color = colors.mint)) { append("kira") }
+                },
+                fontSize = 16.sp,
+                letterSpacing = 0.6.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.alpha(credit.value)
             )
         }
     }
