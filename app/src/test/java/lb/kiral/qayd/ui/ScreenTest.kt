@@ -299,7 +299,7 @@ class ScreenTest {
         compose.onNodeWithTag("nav-customers").performClick()
         compose.onNodeWithTag("fab-new-customer").performClick()
         compose.onNodeWithTag("field-name").performTextInput("حسين")
-        compose.onNodeWithTag("field-note").performTextInput("يفتح المحل عند السابعة")
+        compose.onNodeWithTag("field-notes").performTextInput("يفتح المحل عند السابعة")
         shot("16-customer-sheet-dark")
     }
 
