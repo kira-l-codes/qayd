@@ -252,6 +252,25 @@ class ScreenTest {
     }
 
     @Test
+    fun theSheetsHeTypesIntoStayAboveTheKeyboard() {
+        val state = seeded(extra = 6)
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        // Whose debt this is: a search field over a list that has to scroll in the space left.
+        compose.onNodeWithTag("nav-debts").performClick()
+        compose.onNodeWithTag("fab-add-debt").performClick()
+        compose.onNodeWithTag("picker-search").performTextInput("زبون")
+        shot("15-picker-sheet-dark")
+        compose.onNodeWithText("أحمد صبّاح", substring = true).performClick()
+        compose.waitForIdle()
+        // A new customer: the sheet scrolls while the name field is being written.
+        compose.onNodeWithTag("nav-customers").performClick()
+        compose.onNodeWithTag("fab-new-customer").performClick()
+        compose.onNodeWithTag("field-name").performTextInput("حسين")
+        compose.onNodeWithTag("field-note").performTextInput("يفتح المحل عند السابعة")
+        shot("16-customer-sheet-dark")
+    }
+
+    @Test
     fun aDebtAddedFromTheDebtsPlaceLandsInTheList() {
         val state = seeded()
         compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
