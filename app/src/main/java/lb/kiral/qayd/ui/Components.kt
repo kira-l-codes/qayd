@@ -142,23 +142,20 @@ fun GlassHeader(
     trailing: @Composable (RowScope.() -> Unit)? = null
 ) {
     val colors = Qayd.colors
-    // A band you can read through is not glass, it is a mess: solid once anything is under it.
-    val solid = 1f
-    val resting = if (colors.light) 0.94f else 0.86f
-    val alpha by animateFloatAsState(
-        targetValue = if (scrolled) solid else resting,
+    // The band is opaque: a bar you can read the list through is a mess, not glass. What moves is
+    // the sheen on it, which lifts once anything has scrolled under it.
+    val sheen by animateFloatAsState(
+        targetValue = if (scrolled) 0.07f else 0.02f,
         animationSpec = Motion.enter,
-        label = "glass"
+        label = "sheen"
     )
     Column(
         modifier
             .fillMaxWidth()
+            .background(colors.glass)
             .background(
                 Brush.verticalGradient(
-                    listOf(
-                        colors.glass.copy(alpha = alpha),
-                        colors.glass.copy(alpha = alpha * 0.96f)
-                    )
+                    listOf(Color.White.copy(alpha = sheen), Color.Transparent)
                 )
             )
             .windowInsetsPadding(WindowInsets.statusBars)
