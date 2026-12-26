@@ -668,7 +668,14 @@ fun QaydField(
         ) {
             Box(Modifier.weight(1f)) {
                 if (value.isEmpty() && placeholder.isNotEmpty()) {
-                    Text(placeholder, style = Type.body, color = colors.faint, maxLines = 1)
+                    // Visible, not clipped: the font's parentheses reach below its line box.
+                    Text(
+                        placeholder,
+                        style = Type.body.copy(lineHeight = 26.sp),
+                        color = colors.faint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Visible
+                    )
                 }
                 BasicTextField(
                     value = value,
