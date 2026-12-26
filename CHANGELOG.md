@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.1
+
+- The header is a solid band with a sheen and a soft edge under it, in every theme: nothing reads
+  through it when the list scrolls beneath, and the subtitle «دفتر ديون المحل» is no longer clipped.
+- The light theme's band is white over the mint page, so it reads as a bar and not a grey stripe.
+- A customer's phone number appears once, under his name in the header; the card under it carries
+  only the notes.
+- The customer's current balance sits above the keypad while a debt or a payment is being written.
+
 ## 1.0.0
 
 - The debts file: the shop's total in dollars and lira, how many customers owe something, the last backup
