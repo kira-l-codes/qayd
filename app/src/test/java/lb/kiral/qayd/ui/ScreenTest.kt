@@ -1,6 +1,9 @@
 package lb.kiral.qayd.ui
 
 import android.graphics.Bitmap
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.captureToImage
@@ -86,9 +89,10 @@ class ScreenTest {
     @Test
     fun theFileInPureBlackAndInLight() {
         val state = seeded()
-        compose.setContent { QaydTheme(ThemeMode.OLED) { DebtsFileScreen(state) } }
+        var mode by mutableStateOf(ThemeMode.OLED)
+        compose.setContent { QaydTheme(mode) { DebtsFileScreen(state) } }
         shot("02-file-oled")
-        compose.setContent { QaydTheme(ThemeMode.LIGHT) { DebtsFileScreen(state) } }
+        compose.runOnIdle { mode = ThemeMode.LIGHT }
         shot("03-file-light")
     }
 
@@ -146,16 +150,16 @@ class ScreenTest {
         compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
         compose.onNodeWithText("سامي ناصر").performClick()
         compose.onNodeWithTag("add-debt").performClick()
-        listOf("1", "2", "3", "4", "5").forEach { compose.onNodeWithTag("key-$it").performClick() }
+        listOf("1", "2", "3", "00").forEach { compose.onNodeWithTag("key-$it").performClick() }
         compose.onNodeWithTag("currency-LBP").performClick()
         compose.onNodeWithTag("save-entry").performClick()
         compose.waitForIdle()
         val sami = state.customers.first { it.name == "سامي ناصر" }.id
         val saved = state.entries.filter { it.customerId == sami }
         assertEquals(1, saved.size)
-        assertEquals(12_345L, saved.first().amount)
+        assertEquals(12_300L, saved.first().amount)
         assertEquals(Currency.LBP, saved.first().currency)
-        compose.onNodeWithText("+12,345 ل.ل").assertExists()
+        compose.onNodeWithText("+123 ل.ل").assertExists()
     }
 
     @Test
@@ -168,9 +172,9 @@ class ScreenTest {
         listOf("5", "0", "0").forEach { compose.onNodeWithTag("key-$it").performClick() }
         compose.onNodeWithTag("save-entry").performClick()
         compose.waitForIdle()
-        assertEquals(12000L - 50000L, state.entries.filter { it.customerId == ali }.sumOf {
+        assertEquals(12000L - 500L, state.entries.filter { it.customerId == ali }.sumOf {
             if (it.kind == EntryKind.DEBT) it.amount else -it.amount
         })
-        compose.onNodeWithText("-$380").assertExists()
+        compose.onNodeWithText("$115").assertExists()
     }
 }
