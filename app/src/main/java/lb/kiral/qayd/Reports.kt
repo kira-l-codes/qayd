@@ -87,6 +87,8 @@ object Reports {
                 payLbp = payments.filter { it.currency == Currency.LBP }.sumOf { it.amount }
             )
         }.reversed()
+            // Months before the shop wrote anything are not worth six empty rows.
+            .dropWhile { it.debtUsd == 0L && it.payUsd == 0L && it.debtLbp == 0L && it.payLbp == 0L }
     }
 
     /** The customers who owe the most: dollars first, then lira, and never converted. */
