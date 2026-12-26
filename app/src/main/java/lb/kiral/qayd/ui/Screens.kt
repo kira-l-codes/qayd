@@ -727,7 +727,7 @@ fun HomeMenuSheet(state: QaydState, onExport: () -> Unit, onImport: () -> Unit) 
                         .weight(1f)
                         .clip(CircleShape)
                         .background(if (selected) colors.mint else colors.surfaceHigh)
-                        .clickable { state.setTheme(mode) }
+                        .clickable { state.chooseTheme(mode) }
                         .padding(vertical = 11.dp)
                         .testTag("theme-${mode.name}"),
                     contentAlignment = Alignment.Center

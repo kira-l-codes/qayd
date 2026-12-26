@@ -158,7 +158,7 @@ class QaydState(val store: Store) {
         message = "حُذفت الحركة"
     }
 
-    fun setTheme(mode: ThemeMode) {
+    fun chooseTheme(mode: ThemeMode) {
         theme = mode
         settings = settings.copy(theme = mode.name.lowercase())
         store.saveSettings(settings)
