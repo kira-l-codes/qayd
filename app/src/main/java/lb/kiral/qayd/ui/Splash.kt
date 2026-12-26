@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
@@ -52,13 +53,14 @@ fun SplashScreen(onDone: () -> Unit) {
     val lift = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
-        write.animateTo(1f, tween(durationMillis = 560, easing = FastOutSlowInEasing))
-        rule.animateTo(1f, tween(durationMillis = 170, easing = FastOutSlowInEasing))
-        credit.animateTo(1f, tween(durationMillis = 200))
-        glint.animateTo(1f, tween(durationMillis = 230))
-        delay(70)
-        lift.animateTo(1f, tween(durationMillis = 180))
-        fade.animateTo(0f, tween(durationMillis = 160))
+        write.animateTo(1f, tween(durationMillis = 620, easing = FastOutSlowInEasing))
+        rule.animateTo(1f, tween(durationMillis = 180, easing = FastOutSlowInEasing))
+        credit.animateTo(1f, tween(durationMillis = 220))
+        glint.animateTo(1f, tween(durationMillis = 260))
+        // He wants the opening to sit for three to four seconds: the hold is what fills the rest.
+        delay(1_880)
+        lift.animateTo(1f, tween(durationMillis = 220))
+        fade.animateTo(0f, tween(durationMillis = 220))
         onDone()
     }
 
