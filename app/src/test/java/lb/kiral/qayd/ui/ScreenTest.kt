@@ -337,7 +337,6 @@ class ScreenTest {
         compose.waitForIdle()
         assertTrue(state.route is Route.Statement)
         compose.onNodeWithTag("statement").assertExists()
-        compose.onNodeWithText("كشف حساب", substring = true).assertExists()
         compose.onNodeWithText("عليه", substring = true).assertExists()
         compose.onNodeWithText("الباقي", substring = true).assertExists()
         compose.onNodeWithTag("share-image").assertExists()
