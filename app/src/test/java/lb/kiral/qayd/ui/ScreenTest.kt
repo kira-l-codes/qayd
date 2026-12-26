@@ -148,6 +148,8 @@ class ScreenTest {
         var mode by mutableStateOf(ThemeMode.DARK)
         compose.setContent { QaydTheme(mode) { AppBackground { DebtsFileScreen(state) } } }
         compose.onNodeWithTag("debts-file").performScrollToIndex(7)
+        // Let the band's own spring settle before the picture, the way it would on the phone.
+        compose.mainClock.advanceTimeBy(600)
         shot("08-file-scrolled-dark")
         compose.runOnIdle { mode = ThemeMode.OLED }
         shot("09-file-scrolled-oled")

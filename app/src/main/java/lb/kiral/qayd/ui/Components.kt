@@ -142,8 +142,9 @@ fun GlassHeader(
     trailing: @Composable (RowScope.() -> Unit)? = null
 ) {
     val colors = Qayd.colors
-    val solid = if (colors.light) 1f else 0.94f
-    val resting = if (colors.light) 0.9f else 0.66f
+    // A band you can read through is not glass, it is a mess: solid once anything is under it.
+    val solid = 1f
+    val resting = if (colors.light) 0.94f else 0.86f
     val alpha by animateFloatAsState(
         targetValue = if (scrolled) solid else resting,
         animationSpec = Motion.enter,
@@ -156,7 +157,7 @@ fun GlassHeader(
                 Brush.verticalGradient(
                     listOf(
                         colors.glass.copy(alpha = alpha),
-                        colors.glass.copy(alpha = alpha * 0.82f)
+                        colors.glass.copy(alpha = alpha * 0.96f)
                     )
                 )
             )
