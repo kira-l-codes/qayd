@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.4.0
+
+- The opening: «قيد» is written across the screen from its first letter, the ink running out from
+  under a small pen tip, then a thin mint line settles under the word with a light glint, and
+  «made by kira» comes up under it. About three and a half seconds, once per launch, in the phone's
+  own light or dark, drawn over the app that is already built behind it.
+- التقارير has its own place on the bar as a fourth destination: what is owed in both currencies and
+  how many owe it, what was collected this month, the debts grouped by category, the five customers
+  who owe the most, and six months of new debt against payments, each currency against its own
+  scale. A period filter switches between this month, the last three months and everything.
+- The statement gives each currency its own block with its own three figures, in the picture and in
+  the text, so dollars and lira can never be read as one line.
+- Every movement row now says what it is and what it was for: «دين · أجهزة», «دفعة · —».
+- A light tick under the finger on every button and on the bar, and a short note when a debt, a
+  payment or a customer is saved. Silent when the phone is, and a switch in the overflow to turn it
+  off.
+- Button labels and their icons sit centred as one group on every button.
+- The customer count on الزبائن is written once, under the title, instead of twice.
+
 ## 1.3.0
 
 - A statement for every customer, ready to send: one tap on his card opens the account, and it goes

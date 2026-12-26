@@ -465,7 +465,7 @@ class ScreenTest {
         var mode by mutableStateOf(ThemeMode.DARK)
         compose.mainClock.autoAdvance = false
         compose.setContent { QaydTheme(mode) { AppBackground { SplashScreen(onDone = {}) } } }
-        compose.mainClock.advanceTimeBy(1200)
+        compose.mainClock.advanceTimeBy(1700)
         shot("31-splash-dark")
         compose.runOnIdle { mode = ThemeMode.LIGHT }
         compose.mainClock.advanceTimeBy(200)

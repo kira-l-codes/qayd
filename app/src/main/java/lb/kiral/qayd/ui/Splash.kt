@@ -81,7 +81,8 @@ fun SplashScreen(onDone: () -> Unit) {
             }
         ) {
             Box(
-                Modifier
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
                     .drawWithContent {
                         // The word is written from its right edge leftwards, which is how it reads.
                         val edge = size.width * (1f - write.value)
@@ -117,11 +118,11 @@ fun SplashScreen(onDone: () -> Unit) {
                 if (glint.value > 0.01f && glint.value < 0.99f) {
                     Box(
                         Modifier
-                            .fillMaxHeight()
-                            .width(40.dp)
+                            .height(104.dp)
+                            .width(34.dp)
                             .graphicsLayer {
                                 translationX = -180f + 360f * glint.value
-                                alpha = 0.55f
+                                alpha = 0.30f
                             }
                             .background(
                                 Brush.horizontalGradient(
