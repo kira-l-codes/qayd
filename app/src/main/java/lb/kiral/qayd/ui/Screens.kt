@@ -693,8 +693,7 @@ fun EntryFormScreen(state: QaydState, route: Route.Form) {
             title = if (editing != null) "تعديل" else if (isDebt) "دين جديد" else "دفعة جديدة",
             subtitle = customer?.name,
             onBack = { state.back() },
-            showSearch = false,
-            showMintDot = false
+            showSearch = false
         )
         Column(
             Modifier
