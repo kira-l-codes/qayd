@@ -101,7 +101,9 @@ class Store(private val dir: File) {
         return Settings(
             theme = root.optString("theme", "dark"),
             lastExportAt = root.optLong("lastExportAt", 0L),
-            dismissedUpdate = root.optString("dismissedUpdate", "")
+            dismissedUpdate = root.optString("dismissedUpdate", ""),
+            categories = categoriesFrom(root.optJSONArray("categories")),
+            lastCategory = root.optString("lastCategory", "")
         )
     }
 
@@ -110,10 +112,25 @@ class Store(private val dir: File) {
         root.put("theme", settings.theme)
         root.put("lastExportAt", settings.lastExportAt)
         root.put("dismissedUpdate", settings.dismissedUpdate)
+        val categories = JSONArray()
+        for (category in settings.categories) categories.put(category)
+        root.put("categories", categories)
+        root.put("lastCategory", settings.lastCategory)
         return writeText(settingsFile, root.toString())
     }
 
     // ------------------------------------------------------------------ internals
+
+    /** A file written before categories existed has none of them: it gets the shop's first list. */
+    private fun categoriesFrom(array: JSONArray?): List<String> {
+        if (array == null) return Settings.DEFAULT_CATEGORIES
+        val list = ArrayList<String>(array.length())
+        for (index in 0 until array.length()) {
+            val name = array.optString(index).trim()
+            if (name.isNotEmpty()) list += name
+        }
+        return list
+    }
 
     private fun customersFrom(array: JSONArray?): List<Customer> {
         if (array == null) return emptyList()
@@ -128,7 +145,8 @@ class Store(private val dir: File) {
                 name = name,
                 phone = row.optString("phone"),
                 notes = row.optString("notes"),
-                createdAt = row.optLong("createdAt", 0L)
+                createdAt = row.optLong("createdAt", 0L),
+                promiseDate = row.optString("promiseDate")
             )
         }
         return list
@@ -152,7 +170,8 @@ class Store(private val dir: File) {
                 currency = currency,
                 date = row.optString("date"),
                 note = row.optString("note"),
-                createdAt = row.optLong("createdAt", 0L)
+                createdAt = row.optLong("createdAt", 0L),
+                category = row.optString("category")
             )
         }
         return list
@@ -164,6 +183,7 @@ class Store(private val dir: File) {
         put("phone", customer.phone)
         put("notes", customer.notes)
         put("createdAt", customer.createdAt)
+        put("promiseDate", customer.promiseDate)
     }
 
     private fun entryToJson(entry: Entry): JSONObject = JSONObject().apply {
@@ -175,6 +195,7 @@ class Store(private val dir: File) {
         put("date", entry.date)
         put("note", entry.note)
         put("createdAt", entry.createdAt)
+        put("category", entry.category)
     }
 
     /** Reads the file, and its `.bak` when the file itself cannot be read. */

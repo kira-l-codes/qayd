@@ -16,6 +16,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -59,6 +60,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.MoreVert
@@ -1198,3 +1200,72 @@ fun FilterChip(
 
 /** The list's own spacing, so every screen breathes the same way. */
 val ScreenPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 132.dp)
+
+/** The categories a debt can take, as pills; the chosen one wears the mint. */
+@Composable
+fun CategoryChips(
+    names: List<String>,
+    selected: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = Qayd.colors
+    Row(
+        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        for (name in names) {
+            val chosen = name == selected
+            Box(
+                Modifier
+                    .clip(CircleShape)
+                    .background(if (chosen) colors.mint else colors.surfaceHigh)
+                    .border(1.dp, if (chosen) Color.Transparent else colors.hairline, CircleShape)
+                    .clickable { onSelect(name) }
+                    .padding(horizontal = 14.dp, vertical = 9.dp)
+                    .testTag("category-" + name),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(name, style = Type.label, color = if (chosen) colors.mintInk else colors.muted)
+            }
+        }
+    }
+}
+
+/** The money that was promised for a day and did not come, on the home page where he sees it. */
+@Composable
+fun OverdueCard(
+    count: Int,
+    usd: Long,
+    lbp: Long,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = Qayd.colors
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(colors.surface)
+            .border(1.dp, colors.clay.copy(alpha = 0.38f), RoundedCornerShape(24.dp))
+            .clickable(onClick = onClick)
+            .padding(16.dp)
+            .testTag("overdue-card")
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.EventBusy, null, tint = colors.clay, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("وعود متأخرة", style = Type.label, color = colors.clay)
+            Spacer(Modifier.weight(1f))
+            Text(customersLabel(count), style = Type.small, color = colors.faint)
+            Spacer(Modifier.width(4.dp))
+            Icon(Icons.Rounded.KeyboardArrowLeft, null, tint = colors.faint, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(Money.ltr(Money.display(usd, Currency.USD)), style = Type.row, color = colors.text)
+            Spacer(Modifier.width(12.dp))
+            Text(Money.ltr(Money.display(lbp, Currency.LBP)), style = Type.amountSmall, color = colors.sand)
+        }
+    }
+}

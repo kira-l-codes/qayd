@@ -46,7 +46,11 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.EventAvailable
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -197,6 +201,14 @@ fun HomeShell(state: QaydState) {
         CustomerFilterSheet(state, onDismiss = { state.showFilterPicker = false })
     }
 
+    if (state.showOverdue) {
+        OverdueSheet(state, onDismiss = { state.showOverdue = false })
+    }
+
+    if (state.showCategories) {
+        CategorySheet(state, onDismiss = { state.showCategories = false })
+    }
+
     if (state.showMenu) {
         HomeMenuSheet(
             state = state,
@@ -212,6 +224,12 @@ fun HomeShell(state: QaydState) {
     }
 
     EntrySheets(state)
+}
+
+/** The quick search: one tap on the header and he is in the file, typing a name or a number. */
+private fun openSearch(state: QaydState) {
+    state.tab = Tab.CUSTOMERS
+    state.searchOpen = true
 }
 
 /** الرئيسية: what the shop is owed, and what happened last. */
@@ -277,6 +295,17 @@ private fun HomeTab(state: QaydState) {
                     onExport = { state.showMenu = true }
                 )
             }
+            val overdue = Balances.overdue(state.customers, state.entries, QDate.todayIso())
+            if (!overdue.isEmpty) {
+                item(key = "overdue") {
+                    OverdueCard(
+                        count = overdue.count,
+                        usd = overdue.usd,
+                        lbp = overdue.lbp,
+                        onClick = { state.showOverdue = true }
+                    )
+                }
+            }
             item(key = "recent-label") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("آخر الحركات", style = Type.label, color = colors.muted)
@@ -306,7 +335,7 @@ private fun HomeTab(state: QaydState) {
             title = "قيد",
             subtitle = "دفتر ديون المحل",
             scrolled = scrolled,
-            showSearch = false,
+            onSearchToggle = { openSearch(state) },
             onMenu = { state.showMenu = true },
             modifier = Modifier.align(Alignment.TopCenter)
         )
@@ -425,6 +454,7 @@ private fun DebtsTab(state: QaydState) {
 
         GlassHeader(
             title = "الديون",
+            onSearchToggle = { openSearch(state) },
             subtitle = movementsLabel(filtered.size),
             scrolled = scrolled,
             showSearch = false,
@@ -491,6 +521,48 @@ fun CustomerScreen(state: QaydState, customerId: String) {
         ) {
             item(key = "balances") {
                 BalancesCard(balance)
+            }
+            // Two things he does from the card: send the account, and note the day he was promised.
+            item(key = "actions") {
+                val today = QDate.todayIso()
+                val late = customer.promiseDate.isNotBlank() &&
+                    customer.promiseDate < today && (balance.usd > 0L || balance.lbp > 0L)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(colors.surface)
+                            .border(1.dp, colors.hairline, RoundedCornerShape(18.dp))
+                            .clickable { state.route = Route.Statement(customerId) }
+                            .padding(horizontal = 14.dp, vertical = 13.dp)
+                            .testTag("open-statement"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Share, null, tint = colors.mint, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("كشف حساب", style = Type.label, color = colors.text)
+                    }
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(colors.surface)
+                            .border(1.dp, colors.hairline, RoundedCornerShape(18.dp))
+                            .clickable { state.promiseSheetOpen = true }
+                            .padding(horizontal = 14.dp, vertical = 13.dp)
+                            .testTag("promise-row"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.EventAvailable, null, tint = if (late) colors.clay else colors.muted, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (customer.promiseDate.isBlank()) "وعد الدفع" else QDate.format(customer.promiseDate),
+                            style = Type.label,
+                            color = if (late) colors.clay else colors.text
+                        )
+                    }
+                }
             }
             // The phone is already the line under his name in the header; this card is only the notes.
             if (customer.notes.isNotBlank()) {
@@ -570,11 +642,28 @@ fun CustomerScreen(state: QaydState, customerId: String) {
                 state.showCustomerMenu = false
                 state.editingCustomer = customer
             })
+            if (customer.promiseDate.isNotBlank()) {
+                SheetAction(Icons.Rounded.EventAvailable, "مسح الوعد", onClick = {
+                    state.showCustomerMenu = false
+                    state.setPromise(customerId, "")
+                })
+            }
             SheetAction(Icons.Rounded.Delete, "حذف الزبون", onClick = {
                 state.showCustomerMenu = false
                 state.deletingCustomer = customer
             }, tint = colors.danger)
         }
+    }
+
+    if (state.promiseSheetOpen) {
+        DatePickerSheet(
+            initialIso = customer.promiseDate.ifBlank { QDate.todayIso() },
+            onPick = {
+                state.setPromise(customerId, it)
+                state.promiseSheetOpen = false
+            },
+            onDismiss = { state.promiseSheetOpen = false }
+        )
     }
 
     EntrySheets(state)
@@ -654,6 +743,9 @@ fun EntryFormScreen(state: QaydState, route: Route.Form) {
     var note by remember(route) { mutableStateOf(editing?.note ?: "") }
     var error by remember(route) { mutableStateOf<String?>(null) }
     var noteFocused by remember(route) { mutableStateOf(false) }
+    var category by remember(route) {
+        mutableStateOf(editing?.category ?: state.settings.lastCategory)
+    }
     val isDebt = route.kind == EntryKind.DEBT
 
     fun press(key: String) {
@@ -720,6 +812,16 @@ fun EntryFormScreen(state: QaydState, route: Route.Form) {
                 Spacer(Modifier.weight(1f))
                 Text(QDate.format(date), style = Type.label, color = colors.text)
             }
+            if (isDebt && state.settings.categories.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                Text("الفئة", style = Type.small, color = colors.muted)
+                Spacer(Modifier.height(6.dp))
+                CategoryChips(
+                    names = state.settings.categories,
+                    selected = category,
+                    onSelect = { category = if (category == it) "" else it }
+                )
+            }
             Spacer(Modifier.height(12.dp))
             QaydField(
                 value = note,
@@ -779,7 +881,8 @@ fun EntryFormScreen(state: QaydState, route: Route.Form) {
                         currency = currency,
                         date = date,
                         note = note,
-                        entryId = route.entryId
+                        entryId = route.entryId,
+                        category = if (isDebt) category else ""
                     )
                     if (saved) {
                         state.finishEntry(route.customerId, route.origin)
@@ -1023,6 +1126,14 @@ fun HomeMenuSheet(state: QaydState, onExport: () -> Unit, onImport: () -> Unit) 
             value = if (state.settings.lastExportAt > 0L) QDate.stamp(state.settings.lastExportAt) else null
         )
         SheetAction(Icons.Rounded.Upload, "استيراد نسخة", onClick = onImport)
+        SheetAction(Icons.Rounded.Category, "فئات الديون", onClick = {
+            state.showMenu = false
+            state.showCategories = true
+        })
+        SheetAction(Icons.Rounded.Insights, "التقارير", onClick = {
+            state.showMenu = false
+            state.route = Route.Reports
+        })
         SheetAction(Icons.Rounded.Refresh, "التحقق من التحديث", onClick = {
             scope.launch {
                 state.refreshUpdate()

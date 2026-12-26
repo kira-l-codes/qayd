@@ -78,7 +78,8 @@ object Backup {
                 name = row.optString("name"),
                 phone = row.optString("phone"),
                 notes = row.optString("notes"),
-                createdAt = row.optLong("createdAt", 0L)
+                createdAt = row.optLong("createdAt", 0L),
+                promiseDate = row.optString("promiseDate")
             )
         }
         return list
@@ -99,7 +100,8 @@ object Backup {
                 currency = Currency.valueOf(row.optString("currency", Currency.USD.name)),
                 date = row.optString("date"),
                 note = row.optString("note"),
-                createdAt = row.optLong("createdAt", 0L)
+                createdAt = row.optLong("createdAt", 0L),
+                category = row.optString("category")
             )
         }
         return list

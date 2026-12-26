@@ -1,5 +1,8 @@
 package lb.kiral.qayd
 
+/** The categories the shop starts with; he edits the list in the app and the file keeps his list. */
+val QAYD_DEFAULT_CATEGORIES = listOf("أجهزة", "قطع", "سلفة", "تصليح")
+
 /** The two currencies the shop actually keeps: dollars and lira. They are never converted. */
 enum class Currency {
     USD,
@@ -19,7 +22,9 @@ data class Customer(
     val name: String,
     val phone: String = "",
     val notes: String = "",
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    /** The day he promised to pay by, as yyyy-MM-dd, or blank when he has not promised one. */
+    val promiseDate: String = ""
 )
 
 /**
@@ -34,7 +39,9 @@ data class Entry(
     val currency: Currency,
     val date: String,
     val note: String = "",
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    /** One category for this debt, such as أجهزة or سلفة. Blank when he left it out. */
+    val category: String = ""
 )
 
 data class Ledger(
@@ -52,5 +59,13 @@ data class Ledger(
 data class Settings(
     val theme: String = "dark",
     val lastExportAt: Long = 0L,
-    val dismissedUpdate: String = ""
-)
+    val dismissedUpdate: String = "",
+    /** The categories he can give a debt, in the order they are shown; he edits them in Settings. */
+    val categories: List<String> = QAYD_DEFAULT_CATEGORIES,
+    /** The category of the last debt he wrote, offered first next time. */
+    val lastCategory: String = ""
+) {
+    companion object {
+        val DEFAULT_CATEGORIES: List<String> get() = QAYD_DEFAULT_CATEGORIES
+    }
+}
