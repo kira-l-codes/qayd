@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import lb.kiral.qayd.Balances
 import lb.kiral.qayd.BuildConfig
 import lb.kiral.qayd.Currency
 import lb.kiral.qayd.Customer

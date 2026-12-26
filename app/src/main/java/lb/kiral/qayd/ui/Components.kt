@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import lb.kiral.qayd.Balances
 import lb.kiral.qayd.Currency
 import lb.kiral.qayd.Customer
 import lb.kiral.qayd.Entry
