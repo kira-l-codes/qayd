@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -633,6 +634,59 @@ private fun KeypadKey(label: String, modifier: Modifier = Modifier, onClick: () 
 }
 
 // --------------------------------------------------------------------------- overlays
+
+
+/**
+ * A field in the app's own shape: a label above, a rounded box under it, and the placeholder inside
+ * the box. No Material outline, so the text sits in the box the same way everywhere.
+ */
+@Composable
+fun QaydField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    tag: String,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    placeholder: String = "",
+    numeric: Boolean = false
+) {
+    val colors = Qayd.colors
+    Column(modifier) {
+        if (label != null) {
+            Text(label, style = Type.small, color = colors.muted)
+            Spacer(Modifier.height(6.dp))
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(colors.surface)
+                .border(1.dp, colors.hairline, RoundedCornerShape(16.dp))
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.weight(1f)) {
+                if (value.isEmpty() && placeholder.isNotEmpty()) {
+                    Text(placeholder, style = Type.body, color = colors.faint, maxLines = 1)
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = Type.body.copy(color = colors.text),
+                    cursorBrush = Brush.verticalGradient(listOf(colors.mint, colors.mint)),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (numeric) KeyboardType.Phone else KeyboardType.Text
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag(tag)
+                )
+            }
+        }
+    }
+}
 
 /** A sheet that rises from the bottom edge over a dimmed screen. */
 @Composable

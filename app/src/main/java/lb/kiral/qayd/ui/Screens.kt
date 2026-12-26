@@ -527,26 +527,11 @@ fun EntryFormScreen(state: QaydState, route: Route.Form) {
                 Text(QDate.format(date), style = Type.label, color = colors.text)
             }
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
+            QaydField(
                 value = note,
                 onValueChange = { note = it },
-                placeholder = { Text("ملاحظة (اختياري)", style = Type.body.copy(lineHeight = 20.sp), color = colors.faint) },
-                singleLine = true,
-                textStyle = Type.body.copy(lineHeight = 20.sp),
-                shape = RoundedCornerShape(16.dp),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = colors.mint,
-                    unfocusedBorderColor = colors.hairline,
-                    focusedContainerColor = colors.surface,
-                    unfocusedContainerColor = colors.surface,
-                    focusedTextColor = colors.text,
-                    unfocusedTextColor = colors.text,
-                    cursorColor = colors.mint
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("note-field")
+                tag = "note-field",
+                placeholder = "ملاحظة (اختياري)"
             )
             Spacer(Modifier.height(16.dp))
         }
@@ -557,6 +542,25 @@ fun EntryFormScreen(state: QaydState, route: Route.Form) {
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(bottom = 16.dp)
         ) {
+            val balance = Balances.balance(route.customerId, state.entries)
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("الرصيد الحالي", style = Type.small, color = colors.faint)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    Money.ltr(Money.display(balance.usd, Currency.USD)),
+                    style = Type.amountSmall,
+                    color = if (balance.usd != 0L) colors.mint else colors.faint
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    Money.ltr(Money.display(balance.lbp, Currency.LBP)),
+                    style = Type.amountSmall,
+                    color = if (balance.lbp != 0L) colors.sand else colors.faint
+                )
+            }
             Keypad(onKey = ::press, onBackspace = {
                 input = if (input.length <= 1) "" else input.dropLast(1)
             })
@@ -687,31 +691,12 @@ private fun SheetField(
     tag: String,
     numeric: Boolean = false
 ) {
-    val colors = Qayd.colors
-    OutlinedTextField(
+    QaydField(
         value = value,
         onValueChange = onValue,
-        label = { Text(label, style = Type.small) },
-        singleLine = true,
-        textStyle = Type.body.copy(lineHeight = 20.sp),
-        shape = RoundedCornerShape(16.dp),
-        keyboardOptions = KeyboardOptions(
-            keyboardType = if (numeric) KeyboardType.Phone else KeyboardType.Text
-        ),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = colors.mint,
-            unfocusedBorderColor = colors.hairline,
-            focusedContainerColor = colors.surfaceHigh,
-            unfocusedContainerColor = colors.surfaceHigh,
-            focusedTextColor = colors.text,
-            unfocusedTextColor = colors.text,
-            focusedLabelColor = colors.mint,
-            unfocusedLabelColor = colors.muted,
-            cursorColor = colors.mint
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(tag)
+        tag = tag,
+        label = label,
+        numeric = numeric
     )
 }
 
