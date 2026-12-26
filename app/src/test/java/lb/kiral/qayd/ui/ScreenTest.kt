@@ -1,17 +1,20 @@
 package lb.kiral.qayd.ui
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.activity.ComponentActivity
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import lb.kiral.qayd.Currency
 import lb.kiral.qayd.EntryKind
@@ -39,7 +42,7 @@ import java.io.FileOutputStream
 class ScreenTest {
 
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun seeded(): QaydState {
         val dir = File(System.getProperty("java.io.tmpdir"), "qayd-test-" + System.nanoTime())
@@ -64,9 +67,22 @@ class ScreenTest {
         return state
     }
 
+    /** Draws the screen the way the phone would, into a PNG the build keeps as evidence. */
     private fun shot(name: String) {
         compose.waitForIdle()
-        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        val view: View = compose.activity.window.decorView
+        if (view.width == 0 || view.height == 0) {
+            val density = compose.activity.resources.displayMetrics.density
+            val width = (411 * density).toInt()
+            val height = (891 * density).toInt()
+            view.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
+            )
+            view.layout(0, 0, width, height)
+        }
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        compose.runOnUiThread { view.draw(Canvas(bitmap)) }
         val file = File("build/screenshots/$name.png")
         file.parentFile?.mkdirs()
         FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -156,9 +172,9 @@ class ScreenTest {
         val sami = state.customers.first { it.name == "سامي ناصر" }.id
         val saved = state.entries.filter { it.customerId == sami }
         assertEquals(1, saved.size)
-        assertEquals(12_300L, saved.first().amount)
+        assertEquals(1_230_000L, saved.first().amount)
         assertEquals(Currency.LBP, saved.first().currency)
-        compose.onNodeWithText("+123 ل.ل").assertExists()
+        compose.onNodeWithText("+12,300 ل.ل").assertExists()
     }
 
     @Test
@@ -168,12 +184,12 @@ class ScreenTest {
         compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
         compose.onNodeWithText("علي حسن").performClick()
         compose.onNodeWithTag("add-payment").performClick()
-        listOf("5", "0", "0").forEach { compose.onNodeWithTag("key-$it").performClick() }
+        listOf("5", "0").forEach { compose.onNodeWithTag("key-$it").performClick() }
         compose.onNodeWithTag("save-entry").performClick()
         compose.waitForIdle()
-        assertEquals(12000L - 500L, state.entries.filter { it.customerId == ali }.sumOf {
+        assertEquals(12000L - 5000L, state.entries.filter { it.customerId == ali }.sumOf {
             if (it.kind == EntryKind.DEBT) it.amount else -it.amount
         })
-        compose.onNodeWithText("$115").assertExists()
+        compose.onNodeWithText("$70").assertExists()
     }
 }

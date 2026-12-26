@@ -89,7 +89,8 @@ class BackupTest {
         val older = ledger()
         val (merged, counts) = Backup.merge(here, older)
         assertEquals(45000L, merged.entries.first { it.id == "e1" }.amount)
-        assertEquals(0, counts.entriesAdded)
+        // e2 is not on the phone yet, so it is the one thing the older copy still brings.
+        assertEquals(1, counts.entriesAdded)
     }
 
     @Test
