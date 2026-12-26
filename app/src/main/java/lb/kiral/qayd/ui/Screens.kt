@@ -22,7 +22,10 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -104,7 +107,7 @@ fun HomeShell(state: QaydState) {
         if (uri != null) state.importFrom(context, uri)
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().imePadding()) {
         AnimatedContent(
             targetState = state.tab,
             transitionSpec = {
@@ -655,6 +658,7 @@ fun EntrySheets(state: QaydState) {
  * One screen for both a debt and a payment: the amount is the hero, the currency sits under it, the
  * date and the note are one tap away, and the app's own keypad is always open.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EntryFormScreen(state: QaydState, route: Route.Form) {
     val colors = Qayd.colors
@@ -684,7 +688,8 @@ fun EntryFormScreen(state: QaydState, route: Route.Form) {
         }
     }
 
-    Column(Modifier.fillMaxSize().testTag("entry-form")) {
+    val imeVisible = WindowInsets.isImeVisible
+    Column(Modifier.fillMaxSize().imePadding().testTag("entry-form")) {
         GlassHeader(
             title = if (editing != null) "تعديل" else if (isDebt) "دين جديد" else "دفعة جديدة",
             subtitle = customer?.name,
@@ -767,10 +772,14 @@ fun EntryFormScreen(state: QaydState, route: Route.Form) {
                     color = if (balance.lbp != 0L) colors.sand else colors.faint
                 )
             }
-            Keypad(onKey = ::press, onBackspace = {
-                input = if (input.length <= 1) "" else input.dropLast(1)
-            })
-            Spacer(Modifier.height(12.dp))
+            // While the phone's keyboard is open for the note, the app's keypad steps aside so the
+            // field being typed into and the save pill stay in view.
+            if (!imeVisible) {
+                Keypad(onKey = ::press, onBackspace = {
+                    input = if (input.length <= 1) "" else input.dropLast(1)
+                })
+                Spacer(Modifier.height(12.dp))
+            }
             PillButton(
                 text = "حفظ",
                 onClick = {

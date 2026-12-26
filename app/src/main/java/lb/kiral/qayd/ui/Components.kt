@@ -31,11 +31,14 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -737,7 +740,11 @@ fun QaydField(
     }
 }
 
-/** A sheet that rises from the bottom edge over a dimmed screen. */
+/**
+ * A sheet that rises from the bottom edge over a dimmed screen. It stands above the keyboard when one
+ * is open, and scrolls inside whatever height is left, so the field being typed into is never under
+ * the keys.
+ */
 @Composable
 fun OverlaySheet(
     title: String,
@@ -753,32 +760,35 @@ fun OverlaySheet(
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
-                .background(colors.surface)
-                .clickable(interactionSource = swallow, indication = null) {}
-                .padding(20.dp)
-                .padding(bottom = 12.dp)
-        ) {
-            Box(
+        Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.BottomCenter) {
+            Column(
                 Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .width(42.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(colors.hairline)
-            )
-            Spacer(Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = Type.title, color = colors.text)
-                Spacer(Modifier.weight(1f))
-                RoundIconButton(Icons.Rounded.Close, "إغلاق", onDismiss)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
+                    .background(colors.surface)
+                    .clickable(interactionSource = swallow, indication = null) {}
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp)
+                    .padding(bottom = 12.dp)
+            ) {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .width(42.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(colors.hairline)
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, style = Type.title, color = colors.text)
+                    Spacer(Modifier.weight(1f))
+                    RoundIconButton(Icons.Rounded.Close, "إغلاق", onDismiss)
+                }
+                Spacer(Modifier.height(6.dp))
+                content()
+                Spacer(Modifier.height(8.dp))
             }
-            Spacer(Modifier.height(6.dp))
-            content()
-            Spacer(Modifier.height(8.dp))
         }
     }
 }
