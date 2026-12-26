@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import lb.kiral.qayd.Currency
@@ -398,12 +399,16 @@ class ScreenTest {
         compose.waitForIdle()
         compose.onNodeWithTag("reports").assertExists()
         compose.onNodeWithTag("report-summary").assertExists()
-        compose.onNodeWithTag("reports").performScrollToIndex(7)
+        compose.onNodeWithText("محصّل هذا الشهر", substring = true).assertExists()
+        compose.onNodeWithTag("reports").performScrollToNode(hasText("قطع", substring = true))
+        compose.waitForIdle()
+        compose.onNodeWithText("قطع", substring = true).assertExists()
+        compose.onNodeWithTag("reports").performScrollToNode(hasTestTag("report-months"))
         compose.waitForIdle()
         compose.onNodeWithTag("report-months").assertExists()
+        compose.onNodeWithTag("reports").performScrollToNode(hasText("أجهزة", substring = true))
+        compose.waitForIdle()
         compose.onNodeWithText("أجهزة", substring = true).assertExists()
-        compose.onNodeWithText("قطع", substring = true).assertExists()
-        compose.onNodeWithText("محصّل هذا الشهر", substring = true).assertExists()
         // The period filter is three chips, and the month one is the one it opens on.
         compose.onNodeWithTag("period-month").performClick()
         assertEquals(ReportPeriod.MONTH, state.reportPeriod)
