@@ -146,7 +146,6 @@ fun GlassHeader(
     onSearchToggle: () -> Unit = {},
     onMenu: (() -> Unit)? = null,
     showSearch: Boolean = true,
-    showMintDot: Boolean = true,
     trailing: @Composable (RowScope.() -> Unit)? = null,
     bottom: (@Composable () -> Unit)? = null
 ) {
@@ -186,19 +185,7 @@ fun GlassHeader(
                 RoundIconButton(Icons.Rounded.Close, "إغلاق البحث", onSearchToggle)
             } else {
                 Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(title, style = Type.headline, color = colors.text, maxLines = 1, overflow = TextOverflow.Visible)
-                        if (showMintDot) {
-                            Spacer(Modifier.width(3.dp))
-                            Box(
-                                Modifier
-                                    .padding(bottom = 5.dp)
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.mint)
-                            )
-                        }
-                    }
+                    Text(title, style = Type.headline, color = colors.text, maxLines = 1, overflow = TextOverflow.Visible)
                     if (subtitle != null) {
                         Text(
                             subtitle,
