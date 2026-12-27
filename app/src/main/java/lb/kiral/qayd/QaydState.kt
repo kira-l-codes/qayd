@@ -282,11 +282,6 @@ class QaydState(val store: Store) {
     fun approximateUsd(usd: Long, lbp: Long): Long? =
         Money.approximateUsd(usd, lbp, settings.rateLbpPerUsd)
 
-    fun chooseSound(on: Boolean) {
-        settings = settings.copy(soundOn = on)
-        store.saveSettings(settings)
-    }
-
     fun chooseTheme(mode: ThemeMode) {
         theme = mode
         settings = settings.copy(theme = mode.name.lowercase())

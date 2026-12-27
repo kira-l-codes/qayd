@@ -176,7 +176,7 @@ fun HomeShell(state: QaydState) {
             initial = null,
             onSave = { name, phone, notes ->
                 if (state.addCustomer(name, phone, notes)) {
-                    if (state.settings.soundOn) Sound.confirm(context)
+                    Sound.confirm(context)
                     state.showNewCustomer = false
                 }
             },
@@ -504,6 +504,7 @@ private fun DebtsTab(state: QaydState) {
 @Composable
 fun CustomerScreen(state: QaydState, customerId: String) {
     val colors = Qayd.colors
+    val context = LocalContext.current
     val customer = state.customer(customerId)
     if (customer == null) {
         LaunchedEffect(customerId) { state.route = Route.Home }
@@ -544,7 +545,7 @@ fun CustomerScreen(state: QaydState, customerId: String) {
                             .clip(RoundedCornerShape(18.dp))
                             .background(colors.surface)
                             .border(1.dp, colors.hairline, RoundedCornerShape(18.dp))
-                            .clickable { state.route = Route.Statement(customerId) }
+                            .clickable(onClick = ticked { state.route = Route.Statement(customerId) })
                             .padding(horizontal = 14.dp, vertical = 13.dp)
                             .testTag("open-statement"),
                         verticalAlignment = Alignment.CenterVertically
@@ -559,7 +560,7 @@ fun CustomerScreen(state: QaydState, customerId: String) {
                             .clip(RoundedCornerShape(18.dp))
                             .background(colors.surface)
                             .border(1.dp, colors.hairline, RoundedCornerShape(18.dp))
-                            .clickable { state.promiseSheetOpen = true }
+                            .clickable(onClick = ticked { state.promiseSheetOpen = true })
                             .padding(horizontal = 14.dp, vertical = 13.dp)
                             .testTag("promise-row"),
                         verticalAlignment = Alignment.CenterVertically
@@ -685,6 +686,7 @@ fun CustomerScreen(state: QaydState, customerId: String) {
             confirmLabel = "حذف",
             onConfirm = {
                 state.deletingCustomer = null
+                Sound.confirm(context)
                 state.deleteCustomer(doomed.id)
             },
             onDismiss = { state.deletingCustomer = null }
@@ -696,6 +698,7 @@ fun CustomerScreen(state: QaydState, customerId: String) {
 @Composable
 fun EntrySheets(state: QaydState) {
     val colors = Qayd.colors
+    val context = LocalContext.current
     state.actionsForEntry?.let { entry ->
         OverlaySheet(
             title = if (entry.kind == EntryKind.DEBT) "دين" else "دفعة",
@@ -728,6 +731,7 @@ fun EntrySheets(state: QaydState) {
             confirmLabel = "حذف",
             onConfirm = {
                 state.deletingEntry = null
+                Sound.confirm(context)
                 state.deleteEntry(entry.id)
             },
             onDismiss = { state.deletingEntry = null }
@@ -811,7 +815,7 @@ fun EntryFormScreen(state: QaydState, route: Route.Form) {
                     .clip(RoundedCornerShape(16.dp))
                     .background(colors.surface)
                     .border(1.dp, colors.hairline, RoundedCornerShape(16.dp))
-                    .clickable { state.dateSheetOpen = true }
+                    .clickable(onClick = ticked { state.dateSheetOpen = true })
                     .padding(horizontal = 14.dp, vertical = 14.dp)
                     .testTag("date-row"),
                 verticalAlignment = Alignment.CenterVertically
@@ -895,7 +899,7 @@ fun EntryFormScreen(state: QaydState, route: Route.Form) {
                         category = if (isDebt) category else ""
                     )
                     if (saved) {
-                        if (state.settings.soundOn) Sound.confirm(context)
+                        Sound.confirm(context)
                         state.finishEntry(route.customerId, route.origin)
                     } else {
                         error = "ما انحفظت الحركة"
@@ -938,7 +942,7 @@ private fun CurrencySwitch(currency: Currency, onChange: (Currency) -> Unit) {
                     .weight(1f)
                     .clip(CircleShape)
                     .background(if (selected) colors.mint else Color.Transparent)
-                    .clickable { onChange(option) }
+                    .clickable(onClick = ticked { onChange(option) })
                     .padding(vertical = 11.dp)
                     .testTag("currency-${option.name}"),
                 contentAlignment = Alignment.Center
@@ -1016,14 +1020,14 @@ fun CustomerPickerSheet(state: QaydState, kind: EntryKind, onDismiss: () -> Unit
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable {
+                        .clickable(onClick = ticked {
                             onDismiss()
                             state.route = Route.Form(
                                 customerId = customer.id,
                                 kind = kind,
                                 origin = if (state.tab == Tab.DEBTS) EntryOrigin.DEBTS else EntryOrigin.HOME
                             )
-                        }
+                        })
                         .padding(horizontal = 10.dp, vertical = 12.dp)
                         .testTag("picker-" + customer.id),
                     verticalAlignment = Alignment.CenterVertically
@@ -1059,10 +1063,10 @@ fun CustomerFilterSheet(state: QaydState, onDismiss: () -> Unit) {
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable {
+                    .clickable(onClick = ticked {
                         state.customerFilter = null
                         onDismiss()
-                    }
+                    })
                     .padding(horizontal = 10.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1076,10 +1080,10 @@ fun CustomerFilterSheet(state: QaydState, onDismiss: () -> Unit) {
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable {
+                        .clickable(onClick = ticked {
                             state.customerFilter = customer.id
                             onDismiss()
-                        }
+                        })
                         .padding(horizontal = 10.dp, vertical = 12.dp)
                         .testTag("filter-pick-" + customer.id),
                     verticalAlignment = Alignment.CenterVertically
@@ -1110,7 +1114,7 @@ fun HomeMenuSheet(state: QaydState, onExport: () -> Unit, onImport: () -> Unit) 
                         .weight(1f)
                         .clip(CircleShape)
                         .background(if (selected) colors.mint else colors.surfaceHigh)
-                        .clickable { state.chooseTheme(mode) }
+                        .clickable(onClick = ticked { state.chooseTheme(mode) })
                         .padding(vertical = 11.dp)
                         .testTag("theme-${mode.name}"),
                     contentAlignment = Alignment.Center
@@ -1149,12 +1153,6 @@ fun HomeMenuSheet(state: QaydState, onExport: () -> Unit, onImport: () -> Unit) 
                 state.showRate = true
             },
             value = if (state.settings.rateLbpPerUsd > 0L) Money.group(state.settings.rateLbpPerUsd.toString()) + " ل.ل" else "لم يُحدَّد"
-        )
-        SheetAction(
-            Icons.Rounded.Insights,
-            "أصوات اللمس",
-            onClick = { state.chooseSound(!state.settings.soundOn) },
-            value = if (state.settings.soundOn) "مفعّلة" else "مطفأة"
         )
         SheetAction(Icons.Rounded.Refresh, "التحقق من التحديث", onClick = {
             scope.launch {

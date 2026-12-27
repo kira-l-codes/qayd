@@ -404,7 +404,7 @@ fun TotalsCard(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .clickable(onClick = onExport)
+                .clickable(onClick = ticked(onExport))
                 .padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -634,7 +634,7 @@ fun EntryRow(
             .clip(RoundedCornerShape(20.dp))
             .background(colors.surface)
             .border(1.dp, colors.hairline, RoundedCornerShape(20.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongPress)
+            .combinedClickable(onClick = ticked(onClick), onLongClick = onLongPress)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -831,7 +831,11 @@ fun OverlaySheet(
         Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = if (colors.light) 0.35f else 0.6f))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = ticked(onDismiss)
+            ),
         contentAlignment = Alignment.BottomCenter
     ) {
         Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.BottomCenter) {
@@ -867,7 +871,10 @@ fun OverlaySheet(
     }
 }
 
-/** Whether the app may tick under the finger; the switch lives in the settings sheet. */
+/**
+ * The tick is always on: silent mode is the only thing that silences it, and there is no switch in
+ * the app for it.
+ */
 val LocalSoundOn = androidx.compose.runtime.staticCompositionLocalOf { true }
 
 /** The click the app makes: the same handler everywhere, with the tick when it is on. */
@@ -1115,7 +1122,13 @@ fun UpdateCard(
             )
         }
         Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth().clip(CircleShape).clickable(onClick = onDismiss).padding(vertical = 6.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(CircleShape)
+                .clickable(onClick = ticked(onDismiss))
+                .padding(vertical = 6.dp)
+        ) {
             Text("لاحقاً", style = Type.small, color = colors.muted)
         }
     }
@@ -1295,7 +1308,7 @@ fun OverdueCard(
             .clip(RoundedCornerShape(24.dp))
             .background(colors.surface)
             .border(1.dp, colors.clay.copy(alpha = 0.38f), RoundedCornerShape(24.dp))
-            .clickable(onClick = onClick)
+            .clickable(onClick = ticked(onClick))
             .padding(16.dp)
             .testTag("overdue-card")
     ) {

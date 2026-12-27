@@ -104,7 +104,6 @@ class Store(private val dir: File) {
             dismissedUpdate = root.optString("dismissedUpdate", ""),
             categories = categoriesFrom(root.optJSONArray("categories")),
             lastCategory = root.optString("lastCategory", ""),
-            soundOn = root.optBoolean("soundOn", true),
             rateLbpPerUsd = root.optLong("rateLbpPerUsd", 0L)
         )
     }
@@ -118,7 +117,6 @@ class Store(private val dir: File) {
         for (category in settings.categories) categories.put(category)
         root.put("categories", categories)
         root.put("lastCategory", settings.lastCategory)
-        root.put("soundOn", settings.soundOn)
         root.put("rateLbpPerUsd", settings.rateLbpPerUsd)
         return writeText(settingsFile, root.toString())
     }

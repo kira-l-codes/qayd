@@ -64,8 +64,6 @@ data class Settings(
     val categories: List<String> = QAYD_DEFAULT_CATEGORIES,
     /** The category of the last debt he wrote, offered first next time. */
     val lastCategory: String = "",
-    /** The tick on buttons and the note on saving; he can turn both off. */
-    val soundOn: Boolean = true,
     /** How many lira to the dollar, as the shop owner sets it. Zero means he has not set one yet. */
     val rateLbpPerUsd: Long = 0L
 ) {

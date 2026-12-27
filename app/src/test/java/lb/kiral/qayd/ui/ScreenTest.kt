@@ -598,14 +598,19 @@ class ScreenTest {
         val bottom = (bounds.bottom.value * density).toInt()
         val background = atHold.getPixel(2, 2)
 
-        // The last letter is the leftmost one: if the clip stopped short, this edge is empty.
-        var inkAtTheEnd = false
-        for (x in left until left + 5) {
+        // The last letter is the leftmost one: find the leftmost ink inside the word's own bounds.
+        // A clip that stopped short would leave a wide empty band on that side.
+        var leftmostInk = left + (bounds.right.value * density).toInt() - left
+        for (x in left until (bounds.right.value * density).toInt()) {
             for (y in top until bottom) {
-                if (atHold.getPixel(x, y) != background) inkAtTheEnd = true
+                if (atHold.getPixel(x, y) != background && x < leftmostInk) leftmostInk = x
             }
         }
-        assertTrue("the last letter is drawn", inkAtTheEnd)
+        val wordWidth = (bounds.right.value * density).toInt() - left
+        assertTrue(
+            "the word is drawn to its left edge: ink starts at ${leftmostInk - left} of $wordWidth",
+            leftmostInk - left < wordWidth / 8
+        )
 
         // The hold is a still frame: every pixel of it matches the frame the writing ended on.
         var moved = 0

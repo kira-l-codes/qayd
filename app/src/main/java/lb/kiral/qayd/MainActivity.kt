@@ -35,7 +35,6 @@ import lb.kiral.qayd.ui.HomeShell
 import lb.kiral.qayd.ui.SplashScreen
 import lb.kiral.qayd.ui.StatementScreen
 import lb.kiral.qayd.ui.EntryFormScreen
-import lb.kiral.qayd.ui.LocalSoundOn
 import lb.kiral.qayd.ui.Motion
 import lb.kiral.qayd.ui.QaydTheme
 import lb.kiral.qayd.ui.ToastLine
@@ -58,7 +57,6 @@ class MainActivity : ComponentActivity() {
 fun QaydApp(state: QaydState, checkForUpdates: Boolean = true, splash: Boolean = false) {
     var splashDone by remember { mutableStateOf(!splash) }
     QaydTheme(state.theme) {
-        CompositionLocalProvider(LocalSoundOn provides state.settings.soundOn) {
         BackHandler(enabled = state.route !is Route.Home) { state.back() }
 
         if (checkForUpdates) {
