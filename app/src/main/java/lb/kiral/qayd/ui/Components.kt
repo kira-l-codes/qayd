@@ -433,8 +433,7 @@ fun CurrencyBlock(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(colors.surface)
-            .border(1.dp, colors.hairline, RoundedCornerShape(18.dp))
+            .background(colors.surfaceHigh)
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1351,7 +1350,7 @@ fun ApproxLine(
         Text("≈ المجموع", style = Type.small, color = colors.muted)
         Spacer(Modifier.weight(1f))
         Text(
-            Money.ltr(Money.display(inDollars, Currency.USD)),
+            Money.ltr(Money.display((inDollars / Money.SCALE) * Money.SCALE, Currency.USD)),
             style = Type.amountSmall,
             color = colors.mint
         )
