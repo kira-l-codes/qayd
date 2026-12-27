@@ -95,10 +95,15 @@ class FeaturesTest {
         assertEquals("كشف حساب: أحمد صبّاح", lines[1])
         assertTrue(lines[2].startsWith("رقم الحساب: 4"))
 
-        println("TEXT>>>\n" + text + "\n<<<TEXT")
+        val dump = File("build/screenshots/25-text.txt")
+        dump.parentFile?.mkdirs()
+        dump.writeText(text)
         // The summary comes before any movement, and each currency keeps its own figures.
         assertTrue(lines.contains("*ملخص الحساب*"))
-        assertTrue(text.indexOf("*ملخص الحساب*") < text.indexOf("*تفاصيل الديون بالدولار*"))
+        assertTrue(
+            "summary before details: " + text.replace("\n", " ⏎ "),
+            text.indexOf("*ملخص الحساب*") < text.indexOf("*تفاصيل الديون بالدولار*")
+        )
         assertTrue(lines.contains("الدولار: الديون 300$ · الدفعات 0$ · *المتبقي 300$*"))
         assertTrue(lines.contains("الليرة: الديون 1,300,000 ل.ل · الدفعات 700,000 ل.ل · *المتبقي 600,000 ل.ل*"))
         assertEquals("⚠️ يوجد مبلغ مستحق", lines[lines.indexOf("*ملخص الحساب*") + 4])
@@ -153,7 +158,7 @@ class FeaturesTest {
         assertFalse("the lira section is absent", text.contains("*الليرة*"))
         assertTrue(text.contains("الحساب مسدّد"))
         assertFalse(text.contains("يوجد مبلغ مستحق"))
-        assertTrue(text.contains("*المتبقي 0$*"))
+        assertTrue("settled summary: " + text.replace("\n", " ⏎ "), text.contains("*المتبقي 0$*"))
     }
 
     /** How many page objects a PDF declares, read from the file itself. */
