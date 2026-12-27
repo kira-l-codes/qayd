@@ -53,7 +53,7 @@ class FeaturesTest {
         again.load()
         val first = again.customers.associate { it.id to it.accountNo }
         assertTrue(first.getValue("old1") > 0)
-        assertEquals(4, first.size + 1) // the four names above, plus the older one
+        assertEquals(4, first.size) // the three names left above, plus the older one
         val third = QaydState(store)
         third.load()
         assertEquals(first, third.customers.associate { it.id to it.accountNo })
