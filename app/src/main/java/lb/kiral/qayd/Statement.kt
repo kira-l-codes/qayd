@@ -376,8 +376,11 @@ object Statement {
                 canvas.text("لا حركات في هذه العملة", COL_DETAILS, y + 48f, paint(regular, 26f, FAINT))
                 y += 84f
             } else {
-                for (row in rows) {
-                    ensure(ROW_H + 4f)
+                for ((index, row) in rows.withIndex()) {
+                    // The last row keeps the section's totals under it, so a page never ends with
+                    // a row stranded from the figures that belong to it.
+                    val last = index == rows.size - 1
+                    ensure(ROW_H + 4f + if (last) 200f else 0f)
                     movement(row, currency)
                     y += ROW_H
                     canvas.drawRect(RectF(M, y, PAGE_W - M, y + 1f), fill(BORDER))
