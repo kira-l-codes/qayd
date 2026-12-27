@@ -506,41 +506,71 @@ class ScreenTest {
     }
 
     @Test
-    fun theWordStaysOnOneLineAtALargeFontScale() {
+    fun theWordReachesBothItsEdgesAtALargeFontScale() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            // The phone's font set large, which is what broke the word on his own phone.
+            // The phone's font set as large as it goes: the word is a picture, so it cannot grow.
             val base = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 1.3f)) {
+            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 2f)) {
                 QaydTheme(ThemeMode.DARK) { AppBackground { SplashScreen(onDone = {}) } }
             }
         }
-        compose.mainClock.advanceTimeBy(1700)
-        val bounds = compose.onNodeWithText("قيد").getBoundsInRoot()
-        val wide = bounds.right.value - bounds.left.value
-        val tall = bounds.bottom.value - bounds.top.value
-        println("SPLASH-FONTSCALE>>> wide=$wide tall=$tall")
+        compose.mainClock.advanceTimeBy(1_700)
+        val picture = frame()
         shot("34-splash-fontscale-dark")
+        assertWordReachesItsEdges(picture, "large font")
         compose.mainClock.autoAdvance = true
     }
 
     @Test
-    fun theWordStaysOnOneLineOnANarrowPhone() {
+    fun theWordReachesBothItsEdgesOnANarrowPhone() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            QaydTheme(ThemeMode.LIGHT) {
+            QaydTheme(ThemeMode.DARK) {
                 AppBackground {
                     Box(Modifier.width(300.dp).fillMaxHeight()) { SplashScreen(onDone = {}) }
                 }
             }
         }
-        compose.mainClock.advanceTimeBy(1700)
-        val bounds = compose.onNodeWithText("قيد").getBoundsInRoot()
-        val wide = bounds.right.value - bounds.left.value
-        val tall = bounds.bottom.value - bounds.top.value
-        println("SPLASH-NARROW>>> wide=$wide tall=$tall")
-        shot("35-splash-narrow-light")
+        compose.mainClock.advanceTimeBy(1_700)
+        val picture = frame()
+        shot("35-splash-narrow-dark")
+        assertWordReachesItsEdges(picture, "narrow phone")
         compose.mainClock.autoAdvance = true
+    }
+
+    /**
+     * The word's ink has to reach both ends of its own box, with the screen still around it: a word
+     * that wrapped, shrank away or got clipped leaves an empty band on one side.
+     */
+    private fun assertWordReachesItsEdges(picture: Bitmap, label: String) {
+        val bounds = compose.onNodeWithTag("splash-word").getBoundsInRoot()
+        val density = compose.activity.resources.displayMetrics.density
+        val left = (bounds.left.value * density).toInt()
+        val right = (bounds.right.value * density).toInt()
+        val top = (bounds.top.value * density).toInt()
+        val bottom = (bounds.bottom.value * density).toInt()
+        val backdrop = picture.getPixel(2, 2)
+        var firstInk = -1
+        var lastInk = -1
+        for (x in left until right) {
+            for (y in top until bottom) {
+                val p = picture.getPixel(x, y)
+                val gap = Math.abs(android.graphics.Color.red(p) - android.graphics.Color.red(backdrop)) +
+                    Math.abs(android.graphics.Color.green(p) - android.graphics.Color.green(backdrop)) +
+                    Math.abs(android.graphics.Color.blue(p) - android.graphics.Color.blue(backdrop))
+                if (gap > 24) {
+                    if (firstInk < 0) firstInk = x
+                    lastInk = x
+                    break
+                }
+            }
+        }
+        val width = right - left
+        assertTrue("$label: the word is drawn at all", firstInk >= 0)
+        assertTrue("$label: ink starts ${firstInk - left} of $width", firstInk - left < width / 6)
+        assertTrue("$label: ink ends ${right - lastInk} of $width from the edge", right - lastInk < width / 6)
+        assertTrue("$label: the word stays inside the screen", left > 0 && right < picture.width)
     }
 
     @Test
