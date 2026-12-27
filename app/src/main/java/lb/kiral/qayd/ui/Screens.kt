@@ -748,9 +748,8 @@ fun EntryFormScreen(state: QaydState, route: Route.Form) {
     var note by remember(route) { mutableStateOf(editing?.note ?: "") }
     var error by remember(route) { mutableStateOf<String?>(null) }
     var noteFocused by remember(route) { mutableStateOf(false) }
-    var category by remember(route) {
-        mutableStateOf(editing?.category ?: state.settings.lastCategory)
-    }
+    // Nothing is chosen for him: a new debt opens with no category, and he picks when he wants one.
+    var category by remember(route) { mutableStateOf(editing?.category ?: "") }
     val isDebt = route.kind == EntryKind.DEBT
 
     fun press(key: String) {

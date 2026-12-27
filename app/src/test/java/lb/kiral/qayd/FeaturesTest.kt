@@ -54,8 +54,7 @@ class FeaturesTest {
             payment("e3", 70_000_000L, Currency.LBP, "2026-12-20")
         )
         val text = Statement.text(customer(), entries, today)
-        println("STATEMENT-TEXT>>>" + text.replace("\n", "\\n"))
-        assertTrue(text.contains("كشف حساب: أحمد صبّاح"))
+                assertTrue(text.contains("كشف حساب: أحمد صبّاح"))
         assertTrue(text.contains("70123456"))
         assertTrue(text.contains("26/12/2026"))
         // Two tables, the same five columns in each.
@@ -65,11 +64,11 @@ class FeaturesTest {
         assertTrue("dollars come first", text.indexOf("*دولار*") < text.indexOf("*ليرة*"))
         // The dollars table: one debt, then the foot.
         assertTrue(text.contains("02/12/2026 | دين · أجهزة | 300 | — | 300"))
-        assertTrue(text.contains("*الإجمالي* | | *300* | *0* | *300*"))
+        assertTrue(text.contains("*الإجمالي* | — | *300* | *0* | *300*"))
         // The lira table: a debt then a payment, and the balance moving with each line.
         assertTrue(text.contains("18/12/2026 | دين · قطع | 1,300,000 | — | 1,300,000"))
         assertTrue(text.contains("20/12/2026 | دفعة | — | 700,000 | 600,000"))
-        assertTrue(text.contains("*الإجمالي* | | *1,300,000* | *700,000* | *600,000*"))
+        assertTrue(text.contains("*الإجمالي* | — | *1,300,000* | *700,000* | *600,000*"))
     }
 
     @Test

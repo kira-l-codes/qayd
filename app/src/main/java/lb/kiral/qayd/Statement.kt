@@ -79,7 +79,7 @@ object Statement {
             lines += "التاريخ | التفاصيل | دين | دفعة | الرصيد"
             val rows = rows(customer.id, entries, currency)
             if (rows.isEmpty()) {
-                lines += "لا حركات | | — | — | —"
+                lines += "— | لا حركات | — | — | —"
             } else {
                 for (row in rows) {
                     lines += listOf(
@@ -94,7 +94,7 @@ object Statement {
             val totals = totals(rows)
             lines += listOf(
                 "*الإجمالي*",
-                "",
+                "—",
                 "*" + Money.format(totals.debt, currency) + "*",
                 "*" + Money.format(totals.payment, currency) + "*",
                 "*" + Money.format(totals.balance, currency) + "*"
