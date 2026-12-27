@@ -5,6 +5,15 @@
 - The opening word is written whole inside the first second: the reveal ends decisively at about
   950ms, the last letter is uncovered completely, and then the finished word holds still with the
   mint line and «made by kira» for the rest of the opening.
+- The balance box on the customer card is tidier: each currency in its own block with its heading,
+  the three labelled figures lined up in a row, and one approximate line under them that carries the
+  combined total in dollars and in lira at his own rate. The exact figures stay the truth, and the
+  line is absent until a rate is set.
+- The home card is built the same way: two currency blocks with their headings and figures, the
+  «مديونون» count sitting beside the title where it reads as deliberate, and the same approximate
+  total in both currencies.
+- The number keypad ticks like every other button: the digits, «00», «.» and the backspace all go
+  through the same sound and the same switch.
 
 ## 1.4.1
 

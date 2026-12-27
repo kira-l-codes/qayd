@@ -224,6 +224,9 @@ class FeaturesTest {
         assertEquals(30_000L + 1_117L, combined)
         // The exact figures are untouched by the conversion.
         assertEquals(30_000L, Money.approximateUsd(30_000L, 0L, 89_500L))
+        // The same total said in lira: dollars back at the same rate, never a second rate.
+        assertEquals((30_000L + 1_117L) * 89_500L, Money.approximateLbp(30_000L, 100_000_000L, 89_500L))
+        assertNull(Money.approximateLbp(30_000L, 100_000_000L, 0L))
     }
 
     @Test

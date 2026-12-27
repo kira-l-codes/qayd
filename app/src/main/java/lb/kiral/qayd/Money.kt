@@ -66,6 +66,12 @@ object Money {
         return usd + inDollars
     }
 
+    /** The same total said in lira, at the same rate, so both currencies show the combined figure. */
+    fun approximateLbp(usd: Long, lbp: Long, rateLbpPerUsd: Long): Long? {
+        val inDollars = approximateUsd(usd, lbp, rateLbpPerUsd) ?: return null
+        return inDollars * rateLbpPerUsd
+    }
+
     /** The amount as it is written in the app: "$1,300" or "1,300,000 ل.ل". */
     fun display(amount: Long, currency: Currency): String {
         val sign = if (amount < 0) "-" else ""

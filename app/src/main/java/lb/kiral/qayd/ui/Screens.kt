@@ -530,16 +530,7 @@ fun CustomerScreen(state: QaydState, customerId: String) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item(key = "balances") {
-                Column {
-                    BalancesCard(balance)
-                    Spacer(Modifier.height(6.dp))
-                    ApproxLine(
-                        usd = balance.usd,
-                        lbp = balance.lbp,
-                        rateLbpPerUsd = state.settings.rateLbpPerUsd,
-                        modifier = Modifier.padding(start = 6.dp)
-                    )
-                }
+                BalancesCard(balance, rateLbpPerUsd = state.settings.rateLbpPerUsd)
             }
             // Two things he does from the card: send the account, and note the day he was promised.
             item(key = "actions") {

@@ -13,6 +13,10 @@ object Sound {
 
     private var tones: ToneGenerator? = null
 
+    /** How many ticks have been asked for, so a test can see a key press reach the same path. */
+    var ticks: Int = 0
+        private set
+
     private fun audio(context: Context): AudioManager? =
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
@@ -20,6 +24,7 @@ object Sound {
         audio(context)?.ringerMode == AudioManager.RINGER_MODE_SILENT
 
     fun tick(context: Context) {
+        ticks++
         if (silent(context)) return
         runCatching { audio(context)?.playSoundEffect(AudioManager.FX_KEY_CLICK, 0.4f) }
     }

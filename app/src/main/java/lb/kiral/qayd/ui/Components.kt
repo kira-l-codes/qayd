@@ -348,7 +348,11 @@ fun CurrencyTag(currency: Currency, modifier: Modifier = Modifier) {
 
 // --------------------------------------------------------------------------- the file
 
-/** The one card the shopkeeper reads first: what he is owed, in dollars as the hero and lira under it. */
+/**
+ * The card the shopkeeper reads first: what he is owed, each currency in its own block with its own
+ * heading, the count of who owes it beside the title, and one approximate line that adds the two up
+ * in both currencies at his own rate. The exact figures stay the truth.
+ */
 @Composable
 fun TotalsCard(
     totals: Balances.Totals,
@@ -364,23 +368,25 @@ fun TotalsCard(
             .clip(RoundedCornerShape(28.dp))
             .background(Brush.verticalGradient(listOf(colors.surfaceHigh, colors.surface)))
             .border(1.dp, colors.hairline, RoundedCornerShape(28.dp))
-            .padding(20.dp)
+            .padding(18.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("المجموع الكلي", style = Type.label, color = colors.muted)
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(10.dp))
             OwingBadge(totals.owing)
         }
+        Spacer(Modifier.height(14.dp))
+        CurrencyBlock(Currency.USD) {
+            Text(
+                Money.ltr(Money.display(totals.usd, Currency.USD)),
+                style = Type.hero,
+                color = colors.mint,
+                maxLines = 1,
+                modifier = Modifier.testTag("total-usd")
+            )
+        }
         Spacer(Modifier.height(10.dp))
-        Text(
-            Money.ltr(Money.display(totals.usd, Currency.USD)),
-            style = Type.hero,
-            color = colors.mint,
-            maxLines = 1,
-            modifier = Modifier.testTag("total-usd")
-        )
-        Spacer(Modifier.height(6.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        CurrencyBlock(Currency.LBP) {
             Text(
                 Money.ltr(Money.format(totals.lbp, Currency.LBP)),
                 style = Type.display,
@@ -388,10 +394,8 @@ fun TotalsCard(
                 maxLines = 1,
                 modifier = Modifier.testTag("total-lbp")
             )
-            Spacer(Modifier.width(8.dp))
-            CurrencyTag(Currency.LBP)
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(12.dp))
         ApproxLine(usd = totals.usd, lbp = totals.lbp, rateLbpPerUsd = rateLbpPerUsd)
         Spacer(Modifier.height(16.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline))
@@ -414,6 +418,32 @@ fun TotalsCard(
             Spacer(Modifier.weight(1f))
             Text("تصدير", style = Type.small, color = colors.mint)
         }
+    }
+}
+
+/** One currency's block: its tag and heading, then its figures, on the card's own surface. */
+@Composable
+fun CurrencyBlock(
+    currency: Currency,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit
+) {
+    val colors = Qayd.colors
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(colors.surface)
+            .border(1.dp, colors.hairline, RoundedCornerShape(18.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CurrencyTag(currency)
+            Spacer(Modifier.width(6.dp))
+            Text(currency.titleAr, style = Type.label, color = colors.muted)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = content)
     }
 }
 
@@ -502,12 +532,16 @@ fun EmptyState(title: String, hint: String, modifier: Modifier = Modifier) {
 // --------------------------------------------------------------------------- one customer
 
 /**
- * The customer card's balances: for each currency, what he took on credit, what he paid, and what is
- * left. The remaining figure is the biggest one and wears the mint, because it is the number the shop
- * reads first; debts are neutral and payments are green.
+ * The customer's balances: one block per currency, each with its own heading and its three labelled
+ * figures lined up in a row, then one approximate line that adds both currencies up at his rate. The
+ * exact figures are the truth; the line is marked approximate and only appears when a rate is set.
  */
 @Composable
-fun BalancesCard(balance: Balances.CustomerBalance, modifier: Modifier = Modifier) {
+fun BalancesCard(
+    balance: Balances.CustomerBalance,
+    modifier: Modifier = Modifier,
+    rateLbpPerUsd: Long = 0L
+) {
     val colors = Qayd.colors
     Column(
         modifier
@@ -515,63 +549,42 @@ fun BalancesCard(balance: Balances.CustomerBalance, modifier: Modifier = Modifie
             .clip(RoundedCornerShape(24.dp))
             .background(colors.surface)
             .border(1.dp, colors.hairline, RoundedCornerShape(24.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(12.dp)
     ) {
-        CurrencyBalance(
-            currency = Currency.USD,
-            net = balance.usd,
-            debts = balance.usdDebts,
-            payments = balance.usdPayments,
-            modifier = Modifier.testTag("balance-usd")
-        )
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .padding(vertical = 11.dp)
-                .height(1.dp)
-                .background(colors.hairline)
-        )
-        CurrencyBalance(
-            currency = Currency.LBP,
-            net = balance.lbp,
-            debts = balance.lbpDebts,
-            payments = balance.lbpPayments,
-            modifier = Modifier.testTag("balance-lbp")
-        )
-    }
-}
-
-@Composable
-private fun CurrencyBalance(
-    currency: Currency,
-    net: Long,
-    debts: Long,
-    payments: Long,
-    modifier: Modifier = Modifier
-) {
-    val colors = Qayd.colors
-    Column(modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CurrencyTag(currency)
-            Spacer(Modifier.width(6.dp))
-            Text(currency.titleAr, style = Type.small, color = colors.faint)
-        }
-        Spacer(Modifier.height(9.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BalanceFigure("عليه", Money.format(debts, currency), colors.text, false, Modifier.weight(1f))
-            BalanceFigure("دفع", Money.format(payments, currency), colors.mint, false, Modifier.weight(1f))
+        CurrencyBlock(Currency.USD, Modifier.testTag("balance-usd")) {
+            BalanceFigure("عليه", Money.format(balance.usdDebts, Currency.USD), colors.text, false, Modifier.weight(1f))
+            BalanceFigure("دفع", Money.format(balance.usdPayments, Currency.USD), colors.mint, false, Modifier.weight(1f))
             BalanceFigure(
                 "الباقي",
-                Money.format(net, currency),
-                if (net < 0) colors.danger else colors.mint,
+                Money.format(balance.usd, Currency.USD),
+                if (balance.usd < 0) colors.danger else colors.mint,
                 true,
-                Modifier.weight(1.25f)
+                Modifier.weight(1.2f)
             )
         }
+        Spacer(Modifier.height(10.dp))
+        CurrencyBlock(Currency.LBP, Modifier.testTag("balance-lbp")) {
+            BalanceFigure("عليه", Money.format(balance.lbpDebts, Currency.LBP), colors.text, false, Modifier.weight(1f))
+            BalanceFigure("دفع", Money.format(balance.lbpPayments, Currency.LBP), colors.mint, false, Modifier.weight(1f))
+            BalanceFigure(
+                "الباقي",
+                Money.format(balance.lbp, Currency.LBP),
+                if (balance.lbp < 0) colors.danger else colors.mint,
+                true,
+                Modifier.weight(1.2f)
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        ApproxLine(
+            usd = balance.usd,
+            lbp = balance.lbp,
+            rateLbpPerUsd = rateLbpPerUsd,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
     }
 }
 
-/** One labelled figure: the small Arabic label, then the number itself. */
+/** One labelled figure of a currency: the label above, the number under it. */
 @Composable
 private fun BalanceFigure(
     label: String,
@@ -731,7 +744,7 @@ private fun KeypadKey(label: String, modifier: Modifier = Modifier, onClick: () 
             .pressScale(interaction)
             .clip(RoundedCornerShape(20.dp))
             .background(colors.surfaceHigh)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, onClick = ticked(onClick))
             .testTag("key-$label"),
         contentAlignment = Alignment.Center
     ) {
@@ -1305,8 +1318,8 @@ fun OverdueCard(
 }
 
 /**
- * The two balances added up in dollars at his own rate: one quiet line, marked approximate, that
- * never replaces the exact figures beside it. Nothing is shown until he has set a rate.
+ * The two balances added up at his own rate: one quiet line, marked approximate, carrying the total
+ * in both currencies. It never replaces the exact figures, and with no rate set it is not there.
  */
 @Composable
 fun ApproxLine(
@@ -1316,11 +1329,24 @@ fun ApproxLine(
     modifier: Modifier = Modifier
 ) {
     val colors = Qayd.colors
-    val combined = Money.approximateUsd(usd, lbp, rateLbpPerUsd) ?: return
-    Text(
-        "≈ المجموع " + Money.ltr(Money.display(combined, Currency.USD)),
-        style = Type.small,
-        color = colors.muted,
-        modifier = modifier.testTag("approx-total")
-    )
+    val inDollars = Money.approximateUsd(usd, lbp, rateLbpPerUsd) ?: return
+    val inLira = Money.approximateLbp(usd, lbp, rateLbpPerUsd) ?: return
+    Row(
+        modifier.fillMaxWidth().testTag("approx-total"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("≈ المجموع", style = Type.small, color = colors.muted)
+        Spacer(Modifier.weight(1f))
+        Text(
+            Money.ltr(Money.display(inDollars, Currency.USD)),
+            style = Type.amountSmall,
+            color = colors.mint
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            Money.ltr(Money.display(inLira, Currency.LBP)),
+            style = Type.small,
+            color = colors.sand
+        )
+    }
 }

@@ -36,6 +36,7 @@ import lb.kiral.qayd.QaydApp
 import lb.kiral.qayd.QaydState
 import lb.kiral.qayd.ReportPeriod
 import lb.kiral.qayd.Route
+import lb.kiral.qayd.Sound
 import lb.kiral.qayd.Tab
 import lb.kiral.qayd.data.Store
 import org.junit.Assert.assertEquals
@@ -615,5 +616,42 @@ class ScreenTest {
         }
         assertEquals("the hold does not move", 0, moved)
         compose.mainClock.autoAdvance = true
+    }
+
+    @Test
+    fun theKeypadTicksLikeEveryOtherButton() {
+        val state = seeded()
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.onNodeWithTag("nav-customers").performClick()
+        compose.onNodeWithText("سامي ناصر", substring = true).performClick()
+        compose.onNodeWithTag("add-debt").performClick()
+        val before = Sound.ticks
+        compose.onNodeWithTag("key-5").performClick()
+        compose.onNodeWithTag("key-00").performClick()
+        compose.onNodeWithTag("keypad-backspace").performClick()
+        compose.waitForIdle()
+        // A digit, the 00 key and the backspace each went through the same tick as the buttons.
+        assertEquals(before + 3, Sound.ticks)
+    }
+
+    @Test
+    fun theCustomerBalanceBlocksInDarkAndLight() {
+        val state = seeded()
+        state.setRate(89_500L)
+        val ahmed = state.customers.first { it.name == "أحمد صبّاح" }.id
+        var mode by mutableStateOf(ThemeMode.DARK)
+        compose.setContent { QaydTheme(mode) { QaydApp(state, checkForUpdates = false) } }
+        compose.onNodeWithTag("nav-customers").performClick()
+        compose.onNodeWithText("أحمد صبّاح", substring = true).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("balance-usd").assertExists()
+        compose.onNodeWithTag("balance-lbp").assertExists()
+        // One approximate line carrying the total in both currencies.
+        compose.onNodeWithTag("approx-total").assertExists()
+        compose.onNodeWithText("≈ المجموع", substring = true).assertExists()
+        shot("41-customer-blocks-dark")
+        compose.runOnIdle { mode = ThemeMode.LIGHT }
+        compose.waitForIdle()
+        shot("42-customer-blocks-light")
     }
 }
