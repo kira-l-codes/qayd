@@ -448,9 +448,10 @@ object Statement {
             val digitsWidth = p.measureText(digits)
             val tag = currency.tag
             drawText(digits, right, baseline, p)
+            // The mark sits to the left of the digits, its own right edge clear of them.
             val before = p.textAlign
-            p.textAlign = Paint.Align.LEFT
-            drawText(tag, right - digitsWidth - 8f, baseline, p)
+            p.textAlign = Paint.Align.RIGHT
+            drawText(tag, right - digitsWidth - 10f, baseline, p)
             p.textAlign = before
         }
 
