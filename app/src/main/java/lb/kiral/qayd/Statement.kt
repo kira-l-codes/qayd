@@ -113,7 +113,6 @@ object Statement {
     private const val PAGE_W = 1240
     private const val PAGE_H = 1754
     private const val M = 56f
-    private const val FOOT = 96f
 
     /** A4 in points, which is what a printer expects and what the PDF page is. */
     private const val A4_W = 595
@@ -132,9 +131,42 @@ object Statement {
     private const val FAINT = 0xFF8D9AA8.toInt()
     private const val PAGE = 0xFFFFFFFF.toInt()
 
-    /** The whole statement, one A4-shaped page at a time, in the order it is read. */
-    fun pages(context: Context, customer: Customer, entries: List<Entry>, today: String): List<Bitmap> =
-        Sheet(context, customer, entries, today).render()
+    /**
+     * How the sheet is spaced. The first is the roomy one he sees; each step after it gives back a
+     * little air, and the last is the floor: no smaller text, no tighter rows than a printed page
+     * can still be read at.
+     */
+    private data class Gaps(
+        val sectionGap: Float,
+        val rowHeight: Float,
+        val cardHeight: Float,
+        val headerTail: Float,
+        val footerTop: Float
+    )
+
+    private val LADDER = listOf(
+        Gaps(sectionGap = 26f, rowHeight = 104f, cardHeight = 210f, headerTail = 156f, footerTop = 96f),
+        Gaps(sectionGap = 20f, rowHeight = 96f, cardHeight = 196f, headerTail = 146f, footerTop = 88f),
+        Gaps(sectionGap = 14f, rowHeight = 88f, cardHeight = 184f, headerTail = 136f, footerTop = 80f),
+        Gaps(sectionGap = 10f, rowHeight = 82f, cardHeight = 172f, headerTail = 128f, footerTop = 74f)
+    )
+
+    /**
+     * The statement as A4-shaped pages. The sheet is measured first, at the roomy spacing; if it fits
+     * on one page it is drawn as one page. Only when it cannot fit, even at the floor of the ladder,
+     * is it paginated — and then a section is never split unless the section alone is longer than a
+     * page.
+     */
+    fun pages(context: Context, customer: Customer, entries: List<Entry>, today: String): List<Bitmap> {
+        for (gaps in LADDER) {
+            val printable = PAGE_H - gaps.footerTop - M - 4f
+            val height = Sheet(context, customer, entries, today, gaps, breaks = false).measure()
+            if (height <= printable) {
+                return Sheet(context, customer, entries, today, gaps, breaks = false).render()
+            }
+        }
+        return Sheet(context, customer, entries, today, LADDER.last(), breaks = true).render()
+    }
 
     /** Every page stacked into one tall picture, which is what WhatsApp gets. */
     fun image(context: Context, customer: Customer, entries: List<Entry>, today: String): Bitmap {
@@ -164,7 +196,9 @@ object Statement {
         private val context: Context,
         private val customer: Customer,
         private val entries: List<Entry>,
-        private val today: String
+        private val today: String,
+        private val gaps: Gaps,
+        private val breaks: Boolean
     ) {
         private val regular = font(context, R.font.cairo, Typeface.NORMAL)
         private val bold = font(context, R.font.cairo_bold, Typeface.BOLD)
@@ -172,39 +206,64 @@ object Statement {
         private var canvas = Canvas()
         private var y = 0f
         private var pageNumber = 0
+        private var measuring = false
+
+        /** How tall the whole sheet is at this spacing, without turning any page. */
+        fun measure(): Float {
+            measuring = true
+            draw()
+            return y
+        }
 
         fun render(): List<Bitmap> {
+            draw()
+            finish()
+            return pages
+        }
+
+        private fun draw() {
             val usd = rows(customer.id, entries, Currency.USD)
             val lbp = rows(customer.id, entries, Currency.LBP)
             newPage(continued = false)
             summary(usd, lbp)
             section(Currency.USD, usd)
             section(Currency.LBP, lbp)
-            closePage()
-            return pages
         }
 
         // ---- pages
 
         private fun newPage(continued: Boolean) {
-            closePage()
             pageNumber++
-            val bitmap = Bitmap.createBitmap(PAGE_W, PAGE_H, Bitmap.Config.ARGB_8888)
-            canvas = Canvas(bitmap)
-            canvas.drawColor(PAGE)
-            pages += bitmap
+            if (measuring) {
+                // Nothing is kept while measuring; the drawing is clipped to a single pixel.
+                canvas = Canvas(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888))
+            } else {
+                val bitmap = Bitmap.createBitmap(PAGE_W, PAGE_H, Bitmap.Config.ARGB_8888)
+                canvas = Canvas(bitmap)
+                canvas.drawColor(PAGE)
+                pages += bitmap
+            }
             y = M
             if (continued) continuationHeader() else header()
         }
 
-        private fun closePage() {
+        /** The foot of the document: the thank-you, and the page count, drawn once at the end. */
+        private fun finish() {
             if (pages.isEmpty()) return
+            canvas = Canvas(pages.last())
             footer()
+            if (pages.size > 1) {
+                val mark = paint(regular, 20f, FAINT).apply { textAlign = Paint.Align.LEFT }
+                pages.forEachIndexed { index, page ->
+                    Canvas(page).drawText("صفحة ${index + 1} من ${pages.size}", M, PAGE_H - gaps.footerTop + 62f, mark)
+                }
+            }
         }
 
         /** A row or a block only starts where it fits whole; otherwise the sheet turns the page. */
         private fun ensure(needed: Float) {
-            if (y + needed > PAGE_H - FOOT) newPage(continued = true)
+            if (!breaks) return
+            if (y + needed > PAGE_H - gaps.footerTop) newPage(continued = true)
         }
 
         private fun header() {
@@ -243,7 +302,7 @@ object Statement {
             }
             canvas.text(QDate.format(today), M, line + 74f, paint(bold, 28f, NAVY), Paint.Align.LEFT)
             canvas.text("تاريخ الإصدار", M, line + 112f, paint(regular, 22f, FAINT), Paint.Align.LEFT)
-            y = line + 156f
+            y = line + gaps.headerTail
         }
 
         private fun continuationHeader() {
@@ -258,7 +317,7 @@ object Statement {
         }
 
         private fun footer() {
-            val top = PAGE_H - FOOT
+            val top = PAGE_H - gaps.footerTop
             canvas.drawRect(RectF(M, top - 18f, PAGE_W - M, top - 16f), fill(BORDER))
             canvas.text(
                 "تم إصدار هذا الكشف بواسطة تطبيق قيد",
@@ -280,7 +339,7 @@ object Statement {
             val usdTotal = totals(usd)
             val lbpTotal = totals(lbp)
             val cardW = (PAGE_W - 2 * M - 24f) / 2f
-            val cardH = 210f
+            val cardH = gaps.cardHeight
             card(
                 left = PAGE_W - M - cardW,
                 top = y,
@@ -353,7 +412,7 @@ object Statement {
             val lines = rows.size.coerceAtLeast(1)
             val whole = headHeight + lines * ROW_H + footHeight
             // Room a section has when it starts at the top of a fresh page.
-            val roomOnAFreshPage = PAGE_H - FOOT - (M + 60f)
+            val roomOnAFreshPage = PAGE_H - gaps.footerTop - (M + 60f)
             if (whole <= roomOnAFreshPage) {
                 // A section that fits on a page is never split: it moves whole, head included.
                 ensure(whole)
@@ -383,7 +442,7 @@ object Statement {
             }
             y += 18f
             totalsBlock(total, currency)
-            y += 26f
+            y += gaps.sectionGap
         }
 
         /** The navy bar and the column heads, drawn again whenever a section carries on a page. */
@@ -449,7 +508,7 @@ object Statement {
 
         // ---- drawing helpers
 
-        private val ROW_H = 104f
+        private val ROW_H: Float get() = gaps.rowHeight
         private val COL_DETAILS = PAGE_W - M - 16f
         private val COL_KIND = COL_DETAILS - 430f
         private val COL_AMOUNT = COL_KIND - 250f

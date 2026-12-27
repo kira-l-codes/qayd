@@ -130,6 +130,77 @@ class FeaturesTest {
         assertEquals(40_000L, totals.balance)
     }
 
+    /** His own failing case: customer ناصر عبد الله, account 1, $25 and 800,000, five movements. */
+    private fun nasser(): Pair<Customer, List<Entry>> {
+        val who = Customer(id = "n1", name = "ناصر عبد الله", createdAt = 9L, accountNo = 1)
+        val lines = listOf(
+            Entry("n1", "n1", EntryKind.DEBT, 1_000L, Currency.USD, "2026-12-01", "", 1L, "ايجار"),
+            Entry("n2", "n1", EntryKind.DEBT, 1_500L, Currency.USD, "2026-12-27", "", 2L, "تصليح"),
+            Entry("n3", "n1", EntryKind.DEBT, 40_000_000L, Currency.LBP, "2026-12-27", "", 3L, "ايجار"),
+            Entry("n4", "n1", EntryKind.PAYMENT, 20_000_000L, Currency.LBP, "2026-12-27", "", 4L),
+            Entry("n5", "n1", EntryKind.DEBT, 60_000_000L, Currency.LBP, "2026-12-27", "", 5L, "تسريح")
+        )
+        return who to lines
+    }
+
+    /** Is there any ink at all in a band of the page? Used to find the footer, and empty pages. */
+    private fun inkIn(page: Bitmap, top: Int, bottom: Int): Boolean {
+        for (y in top until bottom step 2) {
+            for (x in 0 until page.width step 2) {
+                val pixel = page.getPixel(x, y)
+                if (pixel != android.graphics.Color.WHITE) return true
+            }
+        }
+        return false
+    }
+
+    @Test
+    fun hisOwnCustomerComesOutAsOnePageWithTheFooterOnce() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val (who, lines) = nasser()
+        val pages = Statement.pages(context, who, lines, today)
+        assertEquals("his statement is one page", 1, pages.size)
+        val page = pages.single()
+        assertTrue("the footer is on that page", inkIn(page, page.height - 110, page.height - 30))
+        // The two sections are both there: the dollars section head sits above the lira one.
+        assertTrue("the page carries the whole sheet", inkIn(page, 600, 1400))
+    }
+
+    @Test
+    fun aLongHistoryTakesMorePagesAndTheFooterOnlyComesAtTheEnd() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val who = Customer(id = "c9", name = "كثير الحركات", createdAt = 3L, accountNo = 9)
+        val lines = (1..40).map { index ->
+            Entry(
+                "m$index", "c9", EntryKind.DEBT, 1_000L, Currency.USD,
+                "2026-11-" + (index % 28 + 1).toString().padStart(2, '0'), "", index.toLong(), "قطع"
+            )
+        }
+        val pages = Statement.pages(context, who, lines, today)
+        assertTrue("a long history takes more than one page: ${pages.size}", pages.size > 1)
+        pages.dropLast(1).forEachIndexed { index, page ->
+            assertTrue("page ${index + 1} carries something", inkIn(page, 200, page.height - 200))
+            assertTrue(
+                "page ${index + 1} has no footer",
+                !inkIn(page, page.height - 110, page.height - 30)
+            )
+        }
+        assertTrue("the last page carries the footer", inkIn(pages.last(), pages.last().height - 110, pages.last().height - 30))
+    }
+
+    @Test
+    fun aSettledCustomerIsOnePageToo() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val who = Customer(id = "c7", name = "مسدد", createdAt = 4L, accountNo = 7)
+        val lines = listOf(
+            Entry("s1", "c7", EntryKind.DEBT, 5_000L, Currency.USD, "2026-12-01", "", 1L, "أجهزة"),
+            Entry("s2", "c7", EntryKind.PAYMENT, 5_000L, Currency.USD, "2026-12-05", "", 2L)
+        )
+        val pages = Statement.pages(context, who, lines, today)
+        assertEquals(1, pages.size)
+        assertEquals(0L, Statement.rows("c7", lines, Currency.USD).last().balance)
+    }
+
     @Test
     fun theAmountColumnAddsUpToTheFinalBalance() {
         val entries = listOf(
