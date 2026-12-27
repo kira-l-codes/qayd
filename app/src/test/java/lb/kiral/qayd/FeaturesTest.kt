@@ -160,6 +160,7 @@ class FeaturesTest {
         val bytes = pdf.readBytes()
         assertTrue("the file starts with a PDF header", String(bytes, 0, 5) == "%PDF-")
         assertTrue("the pdf holds every page", countPages(bytes) == pages.size)
+        assertTrue("the pdf is a file of a sensible size", pdf.length() > 20_000)
         assertTrue("the picture is a file", file.length() > 5_000)
     }
 

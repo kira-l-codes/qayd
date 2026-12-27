@@ -6,9 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Rect
 import android.graphics.Typeface
-import android.graphics.pdf.PdfDocument
 import androidx.core.content.res.ResourcesCompat
 import java.io.File
 
@@ -156,18 +154,8 @@ object Statement {
      * shaped by the same renderer that drew the picture and a printed page cannot differ from it.
      * Rows are never split, because a row is only ever drawn where it fits whole.
      */
-    fun pdf(context: Context, customer: Customer, entries: List<Entry>, today: String, file: File): File {
-        val document = PdfDocument()
-        pages(context, customer, entries, today).forEachIndexed { index, page ->
-            val info = PdfDocument.PageInfo.Builder(A4_W, A4_H, index + 1).create()
-            val target = document.startPage(info)
-            target.canvas.drawBitmap(page, null, Rect(0, 0, A4_W, A4_H), Paint(Paint.FILTER_BITMAP_FLAG))
-            document.finishPage(target)
-        }
-        file.outputStream().use { document.writeTo(it) }
-        document.close()
-        return file
-    }
+    fun pdf(context: Context, customer: Customer, entries: List<Entry>, today: String, file: File): File =
+        Pdf.write(pages(context, customer, entries, today), file)
 
     private class Sheet(
         private val context: Context,
