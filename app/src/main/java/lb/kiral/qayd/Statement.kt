@@ -348,8 +348,9 @@ object Statement {
 
         private fun section(currency: Currency, rows: List<Row>) {
             val total = totals(rows)
-            // A section starts on a page with room for its head, a few rows and its own foot.
-            ensure(56f + 46f + 108f * 2 + 190f)
+            // A section needs room for its head and one whole row; the rest flows, and the rows
+            // themselves are only ever drawn where they fit whole.
+            ensure(56f + 46f + ROW_H + 30f)
             val bar = RectF(M, y, PAGE_W - M, y + 56f)
             canvas.drawRoundRect(bar, 14f, 14f, fill(NAVY))
             canvas.text(

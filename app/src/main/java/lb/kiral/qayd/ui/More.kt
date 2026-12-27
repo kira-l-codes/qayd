@@ -117,7 +117,7 @@ fun StatementScreen(state: QaydState, customerId: String) {
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             PillButton(
-                text = "إرسال صورة",
+                text = "صورة",
                 onClick = {
                     val bitmap = Statement.image(context, customer, entries, today)
                     Share.image(context, bitmap, "qayd-${customer.id}.png")
@@ -138,7 +138,7 @@ fun StatementScreen(state: QaydState, customerId: String) {
                 testTag = "share-pdf"
             )
             PillButton(
-                text = "إرسال نص",
+                text = "نص",
                 onClick = { Share.text(context, Statement.text(customer, entries, today)) },
                 filled = false,
                 modifier = Modifier.weight(1f),
