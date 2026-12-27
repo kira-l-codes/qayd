@@ -603,9 +603,10 @@ class ScreenTest {
         for (tag in listOf("share-image", "share-pdf", "share-text", "save-phone")) {
             compose.onNodeWithTag(tag).assertExists()
             val label = compose.onNodeWithTag("label-$tag").getBoundsInRoot()
+            val tall = label.bottom.value - label.top.value
             assertTrue(
-                "$tag label stays on one line at font scale $fontScale: ${label.height.value}dp of $limit",
-                label.height.value <= limit
+                "$tag label stays on one line at font scale $fontScale: ${tall}dp of $limit",
+                tall <= limit
             )
         }
     }
