@@ -159,7 +159,7 @@ class FeaturesTest {
         dump.parentFile?.mkdirs()
         dump.writeText(text)
         assertFalse("the lira section is absent", text.contains("*الليرة*"))
-        assertTrue(text.contains("الحساب مسدّد"))
+        assertTrue(text.contains("✅ الحساب مسدد بالكامل"))
         assertFalse(text.contains("يوجد مبلغ مستحق"))
         assertTrue("settled summary: " + text.replace("\n", " ⏎ "), text.contains("*المتبقي 0$*"))
     }
