@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.3
+
+- The opening no longer writes the word letter by letter. «قيد» is drawn whole from the very first
+  frame, so no phone can ever catch it half written; what moves is the mint rule under it, drawn
+  leftwards by a small pen tip, then the glint and «made by kira» arriving on the finished word.
+- The hold is counted from the moment the last element has arrived, not from the launch, so a slow
+  phone cannot cut the opening short, and the finished screen is the state it starts in: the
+  animation only adds motion to a word that is already complete.
+
 ## 1.4.2
 
 - The opening word is written whole inside the first second: the reveal ends decisively at about
