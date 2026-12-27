@@ -9,11 +9,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,12 +18,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -40,32 +36,49 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * The app opening: «قيد» is written from its right edge leftwards, the ink running out from under a
- * small pen tip, then a thin line settles under it and a light glint crosses the word. About a
- * second, once per launch, in the phone's own light or dark, and it never holds up the screen behind.
+ * The app opening. The word «قيد» is drawn whole from the very first frame: it is never clipped, never
+ * written letter by letter, so no phone can ever catch it half written. What moves is the mint rule
+ * under it, drawn leftwards by a small pen tip, then the maker's line fades in, and the finished
+ * screen holds before the app takes over.
+ *
+ * Every animated value here rests at its finished value. If frames are dropped or late, the screen is
+ * still complete, because the complete state is the state it starts in.
  */
 @Composable
 fun SplashScreen(onDone: () -> Unit) {
     val colors = Qayd.colors
-    val write = remember { Animatable(0f) }
-    val rule = remember { Animatable(0f) }
-    val glint = remember { Animatable(0f) }
-    val credit = remember { Animatable(0f) }
+    val word = remember { Animatable(1f) }
+    val rule = remember { Animatable(1f) }
+    val pen = remember { Animatable(0f) }
+    val credit = remember { Animatable(1f) }
+    val glint = remember { Animatable(1f) }
     val fade = remember { Animatable(1f) }
     val lift = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
-        // The whole word is written inside the first second; after that it simply holds.
-        write.animateTo(1f, tween(durationMillis = 950, easing = FastOutSlowInEasing))
-        rule.animateTo(1f, tween(durationMillis = 170, easing = FastOutSlowInEasing))
-        credit.animateTo(1f, tween(durationMillis = 200))
-        glint.animateTo(1f, tween(durationMillis = 240))
-        // He wants the opening to sit for three to four seconds: the hold is what fills the rest.
-        delay(1_700)
-        lift.animateTo(1f, tween(durationMillis = 200))
-        fade.animateTo(0f, tween(durationMillis = 200))
+        // The cap is only a way out of a stuck screen; the timing below is what shapes the opening.
+        withTimeoutOrNull(6_000) {
+            // All of them go to where the motion begins, so nothing is drawn twice on the way in.
+            word.snapTo(0.82f)
+            rule.snapTo(0f)
+            credit.snapTo(0f)
+            glint.snapTo(0f)
+            pen.snapTo(1f)
+
+            word.animateTo(1f, tween(durationMillis = 520, easing = FastOutSlowInEasing))
+            pen.snapTo(1f)
+            rule.animateTo(1f, tween(durationMillis = 340, easing = FastOutSlowInEasing))
+            pen.animateTo(0f, tween(durationMillis = 120))
+            credit.animateTo(1f, tween(durationMillis = 260))
+            glint.animateTo(1f, tween(durationMillis = 420))
+            // The hold is counted from here, where the last element has arrived, not from the launch.
+            delay(HOLD_MS)
+            lift.animateTo(1f, tween(durationMillis = 200))
+            fade.animateTo(0f, tween(durationMillis = 200))
+        }
         onDone()
     }
 
@@ -100,48 +113,20 @@ fun SplashScreen(onDone: () -> Unit) {
                 scaleY = 1f + 0.02f * lift.value
             }
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .drawWithContent {
-                        // The word is written from its right edge leftwards, which is how it reads.
-                        val edge = size.width * (1f - write.value)
-                        if (write.value >= 1f) {
-                            this@drawWithContent.drawContent()
-                        } else {
-                            // A little past the left edge, so the last letter is uncovered whole.
-                            clipRect(left = edge - 2f, top = 0f, right = size.width, bottom = size.height) {
-                                this@drawWithContent.drawContent()
-                            }
-                        }
-                        // The pen tip: the ink leaves it as it moves, and it lifts away at the end.
-                        if (write.value > 0.02f && write.value < 0.98f) {
-                            val tip = Offset(edge, size.height * 0.54f)
-                            val glow = 30.dp.toPx()
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    listOf(colors.mint.copy(alpha = 0.30f), Color.Transparent),
-                                    center = tip,
-                                    radius = glow
-                                ),
-                                radius = glow,
-                                center = tip
-                            )
-                            drawCircle(colors.mint.copy(alpha = 0.20f), radius = 10.dp.toPx(), center = tip)
-                            drawCircle(colors.mint, radius = 4.dp.toPx(), center = tip)
-                        }
-                    }
-                    .padding(horizontal = 6.dp)
-            ) {
+            Box(contentAlignment = Alignment.Center) {
+                // The whole word, always. Only its light changes on the way in.
                 Text(
                     "قيد",
                     style = wordStyle,
                     color = colors.text,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    modifier = Modifier
+                        .graphicsLayer { alpha = word.value }
+                        .testTag("splash-word")
                 )
-                // A light glint crosses the word once it is written.
+                // A single glint crosses the finished word, after the rule is drawn.
                 if (glint.value > 0.01f && glint.value < 0.99f) {
                     Box(
                         Modifier
@@ -162,16 +147,51 @@ fun SplashScreen(onDone: () -> Unit) {
 
             Spacer(Modifier.height(14.dp))
 
+            // The mint rule, drawn from its right end leftwards under the finished word, the pen tip
+            // riding the ink. The rule is decoration: the word above it never waits for it.
             Box(
                 Modifier
                     .width(150.dp)
-                    .height(2.dp)
-                    .graphicsLayer {
-                        scaleX = rule.value
-                        transformOrigin = TransformOrigin(1f, 0.5f)
+                    .height(18.dp)
+                    .drawBehind {
+                        val cy = size.height / 2f
+                        val thickness = 2.dp.toPx()
+                        val tip = size.width * (1f - rule.value)
+                        val ink = colors.mint.copy(alpha = 0.85f)
+                        if (rule.value >= 0.999f) {
+                            drawLine(
+                                color = ink,
+                                start = Offset(0f, cy),
+                                end = Offset(size.width, cy),
+                                strokeWidth = thickness,
+                                cap = StrokeCap.Round
+                            )
+                        } else {
+                            clipRect(left = tip, top = 0f, right = size.width, bottom = size.height) {
+                                drawLine(
+                                    color = ink,
+                                    start = Offset(0f, cy),
+                                    end = Offset(size.width, cy),
+                                    strokeWidth = thickness,
+                                    cap = StrokeCap.Round
+                                )
+                            }
+                            if (pen.value > 0.01f) {
+                                val at = Offset(tip, cy)
+                                val glow = 26.dp.toPx()
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        listOf(colors.mint.copy(alpha = 0.30f * pen.value), Color.Transparent),
+                                        center = at,
+                                        radius = glow
+                                    ),
+                                    radius = glow,
+                                    center = at
+                                )
+                                drawCircle(colors.mint.copy(alpha = pen.value), radius = 4.dp.toPx(), center = at)
+                            }
+                        }
                     }
-                    .clip(RoundedCornerShape(1.dp))
-                    .background(colors.mint.copy(alpha = 0.85f))
             )
 
             Spacer(Modifier.height(16.dp))
@@ -190,3 +210,6 @@ fun SplashScreen(onDone: () -> Unit) {
         }
     }
 }
+
+/** How long the finished opening sits still, counted from the moment its last element arrived. */
+private const val HOLD_MS = 1_700L

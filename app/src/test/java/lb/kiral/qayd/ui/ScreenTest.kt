@@ -579,47 +579,63 @@ class ScreenTest {
     }
 
     @Test
-    fun theWordIsWholeWhenTheWritingStopsAndNothingMovesAfter() {
+    fun theWordIsWholeInTheFirstFrameAndInEveryFrameAfter() {
+        var done = false
         compose.mainClock.autoAdvance = false
-        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { SplashScreen(onDone = {}) } } }
-        // The writing is done by 950ms; the line, the credit and the glint settle by about 1560ms.
-        compose.mainClock.advanceTimeBy(1_700)
-        val atRevealEnd = frame()
-        shot("39-splash-reveal-end-dark")
-        compose.mainClock.advanceTimeBy(1_400)
-        val atHold = frame()
-        shot("40-splash-hold-dark")
+        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { SplashScreen(onDone = { done = true }) } } }
+        val first = frame()
+        shot("43-splash-first-dark")
+        compose.mainClock.advanceTimeBy(800)
+        val mid = frame()
+        shot("44-splash-mid-dark")
+        compose.mainClock.advanceTimeBy(1_600)
+        val late = frame()
+        shot("45-splash-late-dark")
 
-        // The word's own bounds, in pixels, from the layout.
-        val bounds = compose.onNodeWithText("قيد").getBoundsInRoot()
+        val bounds = compose.onNodeWithTag("splash-word").getBoundsInRoot()
         val density = compose.activity.resources.displayMetrics.density
-        val left = (bounds.left.value * density).toInt() + 1
+        val left = (bounds.left.value * density).toInt()
+        val right = (bounds.right.value * density).toInt()
         val top = (bounds.top.value * density).toInt()
         val bottom = (bounds.bottom.value * density).toInt()
-        val background = atHold.getPixel(2, 2)
+        val backdrop = first.getPixel(2, 2)
 
-        // The last letter is the leftmost one: find the leftmost ink inside the word's own bounds.
-        // A clip that stopped short would leave a wide empty band on that side.
-        var leftmostInk = left + (bounds.right.value * density).toInt() - left
-        for (x in left until (bounds.right.value * density).toInt()) {
-            for (y in top until bottom) {
-                if (atHold.getPixel(x, y) != background && x < leftmostInk) leftmostInk = x
+        // Which columns of the word's own box carry ink. A clipped word would be missing columns.
+        fun inkedColumns(picture: Bitmap): List<Int> {
+            val out = ArrayList<Int>()
+            for (x in left + 1 until right - 1) {
+                for (y in top + 1 until bottom - 1) {
+                    val p = picture.getPixel(x, y)
+                    val gap = Math.abs(android.graphics.Color.red(p) - android.graphics.Color.red(backdrop)) +
+                        Math.abs(android.graphics.Color.green(p) - android.graphics.Color.green(backdrop)) +
+                        Math.abs(android.graphics.Color.blue(p) - android.graphics.Color.blue(backdrop))
+                    if (gap > 24) {
+                        out += x
+                        break
+                    }
+                }
             }
+            return out
         }
-        val wordWidth = (bounds.right.value * density).toInt() - left
-        assertTrue(
-            "the word is drawn to its left edge: ink starts at ${leftmostInk - left} of $wordWidth",
-            leftmostInk - left < wordWidth / 8
-        )
 
-        // The hold is a still frame: every pixel of it matches the frame the writing ended on.
-        var moved = 0
-        for (x in 0 until atRevealEnd.width step 4) {
-            for (y in 0 until atRevealEnd.height step 4) {
-                if (atRevealEnd.getPixel(x, y) != atHold.getPixel(x, y)) moved++
-            }
+        val firstInk = inkedColumns(first)
+        val midInk = inkedColumns(mid)
+        val lateInk = inkedColumns(late)
+
+        for ((name, ink) in listOf("first" to firstInk, "mid" to midInk, "late" to lateInk)) {
+            assertTrue("$name frame draws the word: ${ink.size} columns", ink.size > (right - left) / 3)
         }
-        assertEquals("the hold does not move", 0, moved)
+        // The same word, letter for letter: no letter of it arrives after the first frame.
+        val missingAtFirst = lateInk.count { it !in firstInk }
+        val missingAtMid = lateInk.count { it !in midInk }
+        assertTrue("the first frame is missing part of the word: $missingAtFirst", missingAtFirst <= 2)
+        assertTrue("the middle frame is missing part of the word: $missingAtMid", missingAtMid <= 2)
+
+        // The hold runs from the moment the last element arrived, so the opening is still up at 2.4s
+        // and has ended by itself before 4.4s.
+        assertTrue("the opening holds past 2.4s", !done)
+        compose.mainClock.advanceTimeBy(2_000)
+        assertTrue("the opening ends on its own", done)
         compose.mainClock.autoAdvance = true
     }
 
