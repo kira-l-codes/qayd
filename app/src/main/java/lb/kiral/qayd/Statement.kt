@@ -224,14 +224,8 @@ object Statement {
                 RectF(mark.left + 26f, mark.top + 20f, mark.right - 26f, mark.bottom - 20f),
                 6f, 6f, fill(PAGE)
             )
-            canvas.drawRect(
-                RectF(mark.left + 34f, mark.top + 32f, mark.right - 34f, mark.top + 40f),
-                0f, 0f, fill(NAVY)
-            )
-            canvas.drawRect(
-                RectF(mark.left + 34f, mark.top + 50f, mark.right - 44f, mark.top + 58f),
-                0f, 0f, fill(NAVY)
-            )
+            canvas.drawRect(RectF(mark.left + 34f, mark.top + 32f, mark.right - 34f, mark.top + 40f), fill(NAVY))
+            canvas.drawRect(RectF(mark.left + 34f, mark.top + 50f, mark.right - 44f, mark.top + 58f), fill(NAVY))
 
             canvas.text("كشف حساب", PAGE_W - M - 112f, M + 48f, paint(bold, 50f, NAVY))
             canvas.text("Account Statement", PAGE_W - M - 112f, M + 86f, paint(regular, 24f, MUTED))
