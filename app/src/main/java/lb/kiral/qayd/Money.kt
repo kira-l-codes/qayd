@@ -55,6 +55,17 @@ object Money {
         return builder.toString()
     }
 
+    /**
+     * The two balances added up in dollars at the rate the shop owner set, in hundredths. Both
+     * balances are in hundredths, so lira hundredths divided by "lira to the dollar" are already
+     * dollar hundredths. Null when he has not set a rate: no rate, no number, rather than a wrong one.
+     */
+    fun approximateUsd(usd: Long, lbp: Long, rateLbpPerUsd: Long): Long? {
+        if (rateLbpPerUsd <= 0L) return null
+        val inDollars = (lbp + rateLbpPerUsd / 2) / rateLbpPerUsd
+        return usd + inDollars
+    }
+
     /** The amount as it is written in the app: "$1,300" or "1,300,000 ل.ل". */
     fun display(amount: Long, currency: Currency): String {
         val sign = if (amount < 0) "-" else ""

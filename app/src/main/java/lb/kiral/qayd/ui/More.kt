@@ -276,12 +276,12 @@ fun ReportsTab(state: QaydState) {
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusTop + 142.dp, bottom = 200.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            item(key = "summary") { SummaryCard(summary) }
+            item(key = "summary") { SummaryCard(summary, state.settings.rateLbpPerUsd) }
             item(key = "categories-label") { SectionLabel("الديون بحسب الفئة") }
             items(reports, key = { "cat-" + it.name }) { report -> CategoryReportRow(report) }
             item(key = "debtors-label") { SectionLabel("أكثر خمسة مدينين") }
             items(debtors, key = { "top-" + it.customer.id }) { debtor ->
-                DebtorRow(debtor)
+                DebtorRow(debtor, state.settings.rateLbpPerUsd)
             }
             if (debtors.isEmpty()) {
                 item(key = "no-debtors") {
@@ -330,7 +330,7 @@ private fun SectionLabel(text: String) {
 }
 
 @Composable
-private fun SummaryCard(summary: Reports.Summary) {
+private fun SummaryCard(summary: Reports.Summary, rateLbpPerUsd: Long) {
     val colors = Qayd.colors
     Column(
         Modifier
@@ -352,6 +352,8 @@ private fun SummaryCard(summary: Reports.Summary) {
             Spacer(Modifier.width(14.dp))
             Text(Money.ltr(Money.display(summary.owedLbp, Currency.LBP)), style = Type.row, color = colors.sand)
         }
+        Spacer(Modifier.height(8.dp))
+        ApproxLine(usd = summary.owedUsd, lbp = summary.owedLbp, rateLbpPerUsd = rateLbpPerUsd)
         Spacer(Modifier.height(14.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline))
         Spacer(Modifier.height(12.dp))
@@ -366,7 +368,7 @@ private fun SummaryCard(summary: Reports.Summary) {
 }
 
 @Composable
-private fun DebtorRow(debtor: Reports.TopDebtor) {
+private fun DebtorRow(debtor: Reports.TopDebtor, rateLbpPerUsd: Long) {
     val colors = Qayd.colors
     Row(
         Modifier
@@ -384,6 +386,14 @@ private fun DebtorRow(debtor: Reports.TopDebtor) {
         }
         if (debtor.lbp > 0L) {
             Text(Money.ltr(Money.display(debtor.lbp, Currency.LBP)), style = Type.small, color = colors.sand)
+        }
+        Money.approximateUsd(debtor.usd, debtor.lbp, rateLbpPerUsd)?.let { combined ->
+            Spacer(Modifier.width(10.dp))
+            Text(
+                "≈ " + Money.ltr(Money.display(combined, Currency.USD)),
+                style = Type.small,
+                color = colors.faint
+            )
         }
     }
 }
@@ -584,5 +594,62 @@ fun CategorySheet(state: QaydState, onDismiss: () -> Unit) {
         }
         Spacer(Modifier.height(6.dp))
         Text("حذف فئة لا يمسّ الديون المسجّلة بها.", style = Type.small, color = colors.faint)
+    }
+}
+
+// --------------------------------------------------------------------------- the exchange rate
+
+/**
+ * The rate is his own: how many lira to the dollar today. It is only ever used for the approximate
+ * line beside the exact balances, and it is never fetched from anywhere.
+ */
+@Composable
+fun RateSheet(state: QaydState, onDismiss: () -> Unit) {
+    val colors = Qayd.colors
+    var draft by remember {
+        mutableStateOf(
+            if (state.settings.rateLbpPerUsd > 0L) state.settings.rateLbpPerUsd.toString() else ""
+        )
+    }
+    OverlaySheet(title = "سعر صرف الدولار", onDismiss = onDismiss) {
+        Text(
+            "كم ليرة للدولار الواحد؟ يُستخدم لحساب سطر «≈ المجموع» فقط، والأرقام الدقيقة تبقى كما هي.",
+            style = Type.small,
+            color = colors.muted
+        )
+        Spacer(Modifier.height(10.dp))
+        QaydField(
+            value = draft,
+            onValueChange = { draft = it.filter { char -> char.isDigit() } },
+            tag = "rate-field",
+            label = "ليرة للدولار",
+            numeric = true
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PillButton(
+                text = "حفظ",
+                onClick = {
+                    state.setRate(draft.toLongOrNull() ?: 0L)
+                    onDismiss()
+                },
+                modifier = Modifier.weight(1f),
+                testTag = "save-rate"
+            )
+            PillButton(
+                text = "إلغاء",
+                onClick = onDismiss,
+                filled = false,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        if (state.settings.rateLbpPerUsd > 0L) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "الحالي: " + Money.group(state.settings.rateLbpPerUsd.toString()) + " ل.ل للدولار",
+                style = Type.small,
+                color = colors.faint
+            )
+        }
     }
 }

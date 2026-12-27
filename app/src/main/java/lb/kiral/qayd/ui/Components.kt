@@ -354,7 +354,8 @@ fun TotalsCard(
     totals: Balances.Totals,
     lastExportAt: Long,
     onExport: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    rateLbpPerUsd: Long = 0L
 ) {
     val colors = Qayd.colors
     Column(
@@ -390,6 +391,8 @@ fun TotalsCard(
             Spacer(Modifier.width(8.dp))
             CurrencyTag(Currency.LBP)
         }
+        Spacer(Modifier.height(8.dp))
+        ApproxLine(usd = totals.usd, lbp = totals.lbp, rateLbpPerUsd = rateLbpPerUsd)
         Spacer(Modifier.height(16.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline))
         Spacer(Modifier.height(12.dp))
@@ -1299,4 +1302,25 @@ fun OverdueCard(
             Text(Money.ltr(Money.display(lbp, Currency.LBP)), style = Type.amountSmall, color = colors.sand)
         }
     }
+}
+
+/**
+ * The two balances added up in dollars at his own rate: one quiet line, marked approximate, that
+ * never replaces the exact figures beside it. Nothing is shown until he has set a rate.
+ */
+@Composable
+fun ApproxLine(
+    usd: Long,
+    lbp: Long,
+    rateLbpPerUsd: Long,
+    modifier: Modifier = Modifier
+) {
+    val colors = Qayd.colors
+    val combined = Money.approximateUsd(usd, lbp, rateLbpPerUsd) ?: return
+    Text(
+        "≈ المجموع " + Money.ltr(Money.display(combined, Currency.USD)),
+        style = Type.small,
+        color = colors.muted,
+        modifier = modifier.testTag("approx-total")
+    )
 }

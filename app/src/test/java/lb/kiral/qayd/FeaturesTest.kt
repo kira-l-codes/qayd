@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import lb.kiral.qayd.data.Store
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -211,5 +212,31 @@ class FeaturesTest {
         assertEquals("أجهزة", again.entries.first { it.id == "e1" }.category)
         assertEquals(2, again.entries.size)
         assertEquals(30_000L, again.entries.first { it.id == "e1" }.amount)
+    }
+
+    // ------------------------------------------------------------------ the rate he sets himself
+
+    @Test
+    fun theApproximateTotalNeedsHisRateAndRoundsOnce() {
+        assertNull("no rate, no number", Money.approximateUsd(30_000L, 100_000_000L, 0L))
+        // $300 plus 1,000,000 lira at 89,500 to the dollar.
+        val combined = Money.approximateUsd(30_000L, 100_000_000L, 89_500L)
+        assertEquals(30_000L + 1_117L, combined)
+        // The exact figures are untouched by the conversion.
+        assertEquals(30_000L, Money.approximateUsd(30_000L, 0L, 89_500L))
+    }
+
+    @Test
+    fun theRateIsKeptOnThePhone() {
+        val dir = folder.newFolder()
+        val state = QaydState(Store(dir))
+        state.load()
+        assertEquals(0L, state.settings.rateLbpPerUsd)
+        state.setRate(89_500L)
+        val again = QaydState(Store(dir))
+        again.load()
+        assertEquals(89_500L, again.settings.rateLbpPerUsd)
+        again.setRate(0L)
+        assertEquals(0L, again.settings.rateLbpPerUsd)
     }
 }

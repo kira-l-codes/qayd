@@ -5,6 +5,17 @@
 - The opening word «قيد» stays on one line at every font size and on narrow phones: it is set a
   little smaller when the phone's own font is large, never wrapped, and the ink still runs from the
   right edge leftwards with the pen tip at its head.
+- Buttons keep the size they had: the floating pills («زبون جديد», «إضافة دين», «تسجيل دفعة») are
+  small pills again, and only their label and icon are centred inside them.
+- The statement is two tables, one for dollars and one for lira, each with a header row
+  (التاريخ | التفاصيل | دين | دفعة | الرصيد), a running balance down the side and a totals row at the
+  foot. The picture is a clean white sheet that reads the same printed and in WhatsApp, and the text
+  version follows the same columns.
+- A new debt opens with no category chosen for him; a debt saved without one shows as «بلا فئة».
+- An exchange rate he sets himself in the overflow, used only for one quiet approximate line
+  «≈ المجموع $X» beside the exact balances: on الرئيسية, the customer card, the reports summary and
+  the debtors list. Nothing is shown until he sets a rate, and the customer statement keeps the two
+  exact balances with no conversion.
 
 ## 1.4.0
 

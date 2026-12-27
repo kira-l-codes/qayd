@@ -541,4 +541,31 @@ class ScreenTest {
         shot("35-splash-narrow-light")
         compose.mainClock.autoAdvance = true
     }
+
+    @Test
+    fun theRateIsSetFromSettingsAndShowsAsOneQuietLine() {
+        val state = seeded()
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.onNodeWithTag("approx-total").assertDoesNotExist()
+        compose.onNodeWithContentDescription("المزيد").performClick()
+        compose.onNodeWithText("سعر صرف الدولار", substring = true).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("rate-field").performTextInput("89500")
+        shot("36-rate-sheet-dark")
+        compose.onNodeWithTag("save-rate").performClick()
+        compose.waitForIdle()
+        assertEquals(89_500L, state.settings.rateLbpPerUsd)
+        compose.onNodeWithTag("approx-total").assertExists()
+        compose.onNodeWithText("≈ المجموع", substring = true).assertExists()
+        shot("37-home-approx-dark")
+        // The customer card carries the same quiet line, and the statement carries none.
+        compose.onNodeWithTag("nav-customers").performClick()
+        compose.onNodeWithText("أحمد صبّاح", substring = true).performClick()
+        compose.onNodeWithTag("approx-total").assertExists()
+        shot("38-customer-approx-dark")
+        compose.onNodeWithTag("open-statement").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("approx-total").assertDoesNotExist()
+        compose.onNodeWithText("≈", substring = true).assertDoesNotExist()
+    }
 }

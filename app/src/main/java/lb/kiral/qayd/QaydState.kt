@@ -83,6 +83,7 @@ class QaydState(val store: Store) {
     var showOverdue by mutableStateOf(false)
     var reportPeriod by mutableStateOf(ReportPeriod.MONTH)
     var showCategories by mutableStateOf(false)
+    var showRate by mutableStateOf(false)
     var promiseSheetOpen by mutableStateOf(false)
 
     val customers: List<Customer> get() = ledger.customers
@@ -269,6 +270,17 @@ class QaydState(val store: Store) {
             Reports.inPeriod(ledger.entries, period, QDate.todayIso()),
             settings.categories
         )
+
+    /** The rate is his own, kept on the phone; nothing fetches it from anywhere. */
+    fun setRate(liraPerDollar: Long) {
+        settings = settings.copy(rateLbpPerUsd = if (liraPerDollar > 0L) liraPerDollar else 0L)
+        store.saveSettings(settings)
+        message = if (settings.rateLbpPerUsd > 0L) "حُفظ سعر الصرف" else "أُزيل سعر الصرف"
+    }
+
+    /** The two balances as one approximate dollar figure, or null when he has not set a rate. */
+    fun approximateUsd(usd: Long, lbp: Long): Long? =
+        Money.approximateUsd(usd, lbp, settings.rateLbpPerUsd)
 
     fun chooseSound(on: Boolean) {
         settings = settings.copy(soundOn = on)

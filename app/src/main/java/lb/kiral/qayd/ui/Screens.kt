@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Refresh
@@ -215,6 +216,10 @@ fun HomeShell(state: QaydState) {
         CategorySheet(state, onDismiss = { state.showCategories = false })
     }
 
+    if (state.showRate) {
+        RateSheet(state, onDismiss = { state.showRate = false })
+    }
+
     if (state.showMenu) {
         HomeMenuSheet(
             state = state,
@@ -298,7 +303,8 @@ private fun HomeTab(state: QaydState) {
                 TotalsCard(
                     totals = totals,
                     lastExportAt = state.settings.lastExportAt,
-                    onExport = { state.showMenu = true }
+                    onExport = { state.showMenu = true },
+                    rateLbpPerUsd = state.settings.rateLbpPerUsd
                 )
             }
             val overdue = Balances.overdue(state.customers, state.entries, QDate.todayIso())
@@ -524,7 +530,16 @@ fun CustomerScreen(state: QaydState, customerId: String) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item(key = "balances") {
-                BalancesCard(balance)
+                Column {
+                    BalancesCard(balance)
+                    Spacer(Modifier.height(6.dp))
+                    ApproxLine(
+                        usd = balance.usd,
+                        lbp = balance.lbp,
+                        rateLbpPerUsd = state.settings.rateLbpPerUsd,
+                        modifier = Modifier.padding(start = 6.dp)
+                    )
+                }
             }
             // Two things he does from the card: send the account, and note the day he was promised.
             item(key = "actions") {
@@ -1135,6 +1150,15 @@ fun HomeMenuSheet(state: QaydState, onExport: () -> Unit, onImport: () -> Unit) 
             state.showMenu = false
             state.showCategories = true
         })
+        SheetAction(
+            Icons.Rounded.CurrencyExchange,
+            "سعر صرف الدولار",
+            onClick = {
+                state.showMenu = false
+                state.showRate = true
+            },
+            value = if (state.settings.rateLbpPerUsd > 0L) Money.group(state.settings.rateLbpPerUsd.toString()) + " ل.ل" else "لم يُحدَّد"
+        )
         SheetAction(
             Icons.Rounded.Insights,
             "أصوات اللمس",
