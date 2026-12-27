@@ -70,41 +70,43 @@ object Statement {
 
     // ------------------------------------------------------------------ the text
 
-    /** The statement as WhatsApp text: the same two tables, the same columns, in plain lines. */
+    /**
+     * The statement as a WhatsApp message, not a table: one line per movement, the currency named in
+     * its section title and again only in the closing balance, debts positive and payments negative
+     * the way the sheet shows them, and the three figures of each currency on one quiet line.
+     */
     fun text(customer: Customer, entries: List<Entry>, today: String): String {
         val lines = ArrayList<String>()
-        lines += "*قيد — دفتر ديون المحل*"
-        lines += "كشف حساب: ${customer.name}"
-        if (customer.accountNo > 0) lines += "رقم الحساب: ${customer.accountNo}"
-        if (customer.phone.isNotBlank()) lines += customer.phone
-        lines += "التاريخ: ${QDate.format(today)}"
+        lines += "*كشف حساب — ${customer.name}*"
+        val head = ArrayList<String>()
+        if (customer.accountNo > 0) head += "رقم الحساب: ${customer.accountNo}"
+        head += QDate.format(today)
+        lines += head.joinToString(" · ")
+
+        var owed = false
         for (currency in listOf(Currency.USD, Currency.LBP)) {
-            lines += ""
-            lines += if (currency == Currency.USD) "*دولار*" else "*ليرة*"
-            lines += "التاريخ | التفاصيل | دين | دفعة | الرصيد"
             val rows = rows(customer.id, entries, currency)
-            if (rows.isEmpty()) {
-                lines += "— | لا حركات | — | — | —"
-            } else {
-                for (row in rows) {
-                    lines += listOf(
-                        row.date,
-                        row.details,
-                        if (row.debt == 0L) "—" else Money.format(row.debt, currency),
-                        if (row.payment == 0L) "—" else Money.format(row.payment, currency),
-                        Money.format(row.balance, currency)
-                    ).joinToString(" | ")
-                }
-            }
+            if (rows.isEmpty()) continue
             val totals = totals(rows)
-            lines += listOf(
-                "*الإجمالي*",
-                "—",
-                "*" + Money.format(totals.debt, currency) + "*",
-                "*" + Money.format(totals.payment, currency) + "*",
-                "*" + Money.format(totals.balance, currency) + "*"
-            ).joinToString(" | ")
+            if (totals.balance != 0L) owed = true
+            lines += ""
+            lines += if (currency == Currency.USD) "*الدولار*" else "*الليرة*"
+            for (row in rows) {
+                val change = signed(row)
+                val sign = if (change < 0) "−" else "+"
+                val amount = Money.format(if (change < 0) -change else change, currency)
+                val date = row.date.split("/").take(2).joinToString("/")
+                lines += "$date · ${row.details} $sign$amount → ${Money.format(row.balance, currency)}"
+            }
+            val mark = if (currency == Currency.USD) "$" else " ل.ل"
+            lines += "الديون: ${Money.format(totals.debt, currency)} · " +
+                "الدفعات: ${Money.format(totals.payment, currency)} · " +
+                "*الرصيد: ${Money.format(totals.balance, currency)}$mark*"
         }
+
+        lines += ""
+        lines += if (owed) "يوجد مبلغ مستحق" else "الحساب مسدّد"
+        lines += "قيد — دفتر ديون المحل"
         return lines.joinToString("\n")
     }
 

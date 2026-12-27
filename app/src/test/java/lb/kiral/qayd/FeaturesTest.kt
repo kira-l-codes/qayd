@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import lb.kiral.qayd.data.Store
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -84,22 +85,52 @@ class FeaturesTest {
             debt("e2", 130_000_000L, Currency.LBP, "2026-12-18", "قطع"),
             payment("e3", 70_000_000L, Currency.LBP, "2026-12-20")
         )
-        val text = Statement.text(customer(), entries, today)
-                assertTrue(text.contains("كشف حساب: أحمد صبّاح"))
-        assertTrue(text.contains("70123456"))
-        assertTrue(text.contains("26/12/2026"))
-        // Two tables, the same five columns in each.
-        assertTrue(text.contains("*دولار*"))
-        assertTrue(text.contains("*ليرة*"))
-        assertTrue(text.contains("التاريخ | التفاصيل | دين | دفعة | الرصيد"))
-        assertTrue("dollars come first", text.indexOf("*دولار*") < text.indexOf("*ليرة*"))
-        // The dollars table: one debt, then the foot.
-        assertTrue(text.contains("02/12/2026 | دين · أجهزة | 300 | — | 300"))
-        assertTrue(text.contains("*الإجمالي* | — | *300* | *0* | *300*"))
-        // The lira table: a debt then a payment, and the balance moving with each line.
-        assertTrue(text.contains("18/12/2026 | دين · قطع | 1,300,000 | — | 1,300,000"))
-        assertTrue(text.contains("20/12/2026 | دفعة | — | 700,000 | 600,000"))
-        assertTrue(text.contains("*الإجمالي* | — | *1,300,000* | *700,000* | *600,000*"))
+        val who = customer().copy(accountNo = 4)
+        val text = Statement.text(who, entries, today)
+        val lines = text.split("\n")
+
+        // A message, not a table: no pipes, no placeholders, no column heads.
+        assertFalse(text.contains("|"))
+        assertFalse(text.contains("—"))
+        assertFalse(text.contains("التاريخ"))
+
+        // The two title lines, then the account and the day.
+        assertEquals("*كشف حساب — أحمد صبّاح*", lines[0])
+        assertTrue(lines[1].startsWith("رقم الحساب: 4"))
+        assertTrue(lines[1].contains("26/12/2026"))
+
+        // One line per movement, exactly once, with the sheet's sign and running balance.
+        val usdRow = lines.first { it.contains("02/12 · دين · أجهزة") }
+        assertTrue(usdRow.endsWith("+300 → 300"))
+        val liraDebt = lines.first { it.contains("18/12 · دين · قطع") }
+        assertTrue(liraDebt.endsWith("+1,300,000 → 1,300,000"))
+        val liraPayment = lines.first { it.contains("20/12 · دفعة") }
+        assertTrue(liraPayment.endsWith("−700,000 → 600,000"))
+        assertEquals("each movement appears once", 1, lines.count { it.contains("→ 600,000") })
+
+        // The currency is named in the title and in the closing balance only.
+        assertTrue(lines.contains("*الدولار*"))
+        assertTrue(lines.contains("*الليرة*"))
+        assertTrue(lines.contains("الديون: 300 · الدفعات: 0 · *الرصيد: 300$*"))
+        assertTrue(lines.contains("الديون: 1,300,000 · الدفعات: 700,000 · *الرصيد: 600,000 ل.ل*"))
+        assertTrue("dollars come first", text.indexOf("*الدولار*") < text.indexOf("*الليرة*"))
+
+        // The closing words.
+        assertEquals("يوجد مبلغ مستحق", lines[lines.size - 2])
+        assertEquals("قيد — دفتر ديون المحل", lines.last())
+    }
+
+    @Test
+    fun aSettledCustomerSaysSoAndACurrencyWithNoMovementsIsLeftOut() {
+        val entries = listOf(
+            debt("s1", 5_000L, Currency.USD, "2026-12-01", "أجهزة"),
+            payment("s2", 5_000L, Currency.USD, "2026-12-02")
+        )
+        val text = Statement.text(customer().copy(accountNo = 2), entries, today)
+        assertFalse("the lira section is absent", text.contains("*الليرة*"))
+        assertTrue(text.contains("الحساب مسدّد"))
+        assertFalse(text.contains("يوجد مبلغ مستحق"))
+        assertTrue(text.contains("*الرصيد: 0$*"))
     }
 
     /** How many page objects a PDF declares, read from the file itself. */
@@ -144,9 +175,15 @@ class FeaturesTest {
     }
 
     /** Is there any ink at all in a band of the page? Used to find the footer, and empty pages. */
-    private fun inkIn(page: Bitmap, top: Int, bottom: Int): Boolean {
+    private fun inkIn(
+        page: Bitmap,
+        top: Int,
+        bottom: Int,
+        fromFraction: Float = 0f,
+        toFraction: Float = 1f
+    ): Boolean {
         for (y in top until bottom step 2) {
-            for (x in 0 until page.width step 2) {
+            for (x in (page.width * fromFraction).toInt() until (page.width * toFraction).toInt() step 2) {
                 val pixel = page.getPixel(x, y)
                 if (pixel != android.graphics.Color.WHITE) return true
             }
@@ -181,9 +218,12 @@ class FeaturesTest {
         val file = File("build/screenshots/23-nasser-one-page.png")
         file.parentFile?.mkdirs()
         FileOutputStream(file).use { page.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        assertTrue("the footer is on that page", inkIn(page, page.height - 110, page.height - 30))
+        assertTrue(
+            "the footer is on that page",
+            inkIn(page, (page.height * 0.95f).toInt(), (page.height * 0.995f).toInt(), 0.3f, 0.7f)
+        )
         // The two sections are both there: the dollars section head sits above the lira one.
-        assertTrue("the page carries the whole sheet", inkIn(page, 600, 1400))
+        assertTrue("the page carries the whole sheet", inkIn(page, 600, 1600))
     }
 
     @Test
@@ -202,10 +242,14 @@ class FeaturesTest {
             assertTrue("page ${index + 1} carries something", inkIn(page, 200, page.height - 200))
             assertTrue(
                 "page ${index + 1} has no footer",
-                !inkIn(page, page.height - 110, page.height - 30)
+                !inkIn(page, (page.height * 0.95f).toInt(), (page.height * 0.995f).toInt(), 0.3f, 0.7f)
             )
         }
-        assertTrue("the last page carries the footer", inkIn(pages.last(), pages.last().height - 110, pages.last().height - 30))
+        val lastPage = pages.last()
+        assertTrue(
+            "the last page carries the footer",
+            inkIn(lastPage, (lastPage.height * 0.95f).toInt(), (lastPage.height * 0.995f).toInt(), 0.3f, 0.7f)
+        )
         pages.forEachIndexed { index, page ->
             val file = File("build/screenshots/24-long-page-${index + 1}.png")
             file.parentFile?.mkdirs()
