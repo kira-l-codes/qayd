@@ -667,4 +667,3 @@ class ScreenTest {
         shot("42-customer-blocks-light")
     }
 }
-}
