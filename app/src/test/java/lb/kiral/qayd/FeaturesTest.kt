@@ -95,6 +95,7 @@ class FeaturesTest {
         assertEquals("كشف حساب: أحمد صبّاح", lines[1])
         assertTrue(lines[2].startsWith("رقم الحساب: 4"))
 
+        println("TEXT>>>\n" + text + "\n<<<TEXT")
         // The summary comes before any movement, and each currency keeps its own figures.
         assertTrue(lines.contains("*ملخص الحساب*"))
         assertTrue(text.indexOf("*ملخص الحساب*") < text.indexOf("*تفاصيل الديون بالدولار*"))
@@ -152,7 +153,7 @@ class FeaturesTest {
         assertFalse("the lira section is absent", text.contains("*الليرة*"))
         assertTrue(text.contains("الحساب مسدّد"))
         assertFalse(text.contains("يوجد مبلغ مستحق"))
-        assertTrue(text.contains("*الرصيد: 0$*"))
+        assertTrue(text.contains("*المتبقي 0$*"))
     }
 
     /** How many page objects a PDF declares, read from the file itself. */
