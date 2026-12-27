@@ -79,46 +79,67 @@ class FeaturesTest {
     // ------------------------------------------------------------------ the statement
 
     @Test
-    fun theStatementSaysEveryMovementAndTheThreeFigures() {
+    fun theTextIsAMessageWithTheSummaryFirstAndNoTable() {
         val entries = listOf(
             debt("e1", 30_000L, Currency.USD, "2026-12-02", "أجهزة"),
             debt("e2", 130_000_000L, Currency.LBP, "2026-12-18", "قطع"),
             payment("e3", 70_000_000L, Currency.LBP, "2026-12-20")
         )
-        val who = customer().copy(accountNo = 4)
-        val text = Statement.text(who, entries, today)
+        val text = Statement.text(customer().copy(accountNo = 4), entries, today)
         val lines = text.split("\n")
 
-        // A message, not a table: no pipes, no placeholders, no column heads.
-        assertFalse(text.contains("|"))
-        // The only dashes are the two in the title and the closing line, never a placeholder.
-        assertEquals("no placeholder dashes", 2, Regex("—").findAll(text).count())
-        assertFalse(text.contains("التاريخ"))
+        // A message, not a table.
+        assertFalse("no column separators", text.contains("|"))
+        assertEquals("the only dash is the closing line", 1, Regex("—").findAll(text).count())
+        assertEquals("قيد – دفتر ديون المحل 🧾", lines[0])
+        assertEquals("كشف حساب: أحمد صبّاح", lines[1])
+        assertTrue(lines[2].startsWith("رقم الحساب: 4"))
 
-        // The two title lines, then the account and the day.
-        assertEquals("*كشف حساب — أحمد صبّاح*", lines[0])
-        assertTrue(lines[1].startsWith("رقم الحساب: 4"))
-        assertTrue(lines[1].contains("26/12/2026"))
+        // The summary comes before any movement, and each currency keeps its own figures.
+        assertTrue(lines.contains("*ملخص الحساب*"))
+        assertTrue(text.indexOf("*ملخص الحساب*") < text.indexOf("*تفاصيل الديون بالدولار*"))
+        assertTrue(lines.contains("الدولار: الديون 300$ · الدفعات 0$ · *المتبقي 300$*"))
+        assertTrue(lines.contains("الليرة: الديون 1,300,000 ل.ل · الدفعات 700,000 ل.ل · *المتبقي 600,000 ل.ل*"))
+        assertEquals("⚠️ يوجد مبلغ مستحق", lines[lines.indexOf("*ملخص الحساب*") + 4])
 
-        // One line per movement, exactly once, with the sheet's sign and running balance.
-        val usdRow = lines.first { it.contains("02/12 · دين · أجهزة") }
-        assertTrue(usdRow.endsWith("+300 → 300"))
-        val liraDebt = lines.first { it.contains("18/12 · دين · قطع") }
-        assertTrue(liraDebt.endsWith("+1,300,000 → 1,300,000"))
-        val liraPayment = lines.first { it.contains("20/12 · دفعة") }
-        assertTrue(liraPayment.endsWith("−700,000 → 600,000"))
-        assertEquals("each movement appears once", 1, lines.count { it.contains("→ 600,000") })
+        // Details: a day line, then that day's movements, debts and payments apart.
+        assertTrue(lines.contains("*تفاصيل الديون بالدولار*"))
+        assertTrue(lines.contains("02/12"))
+        assertTrue(lines.contains("• أجهزة: 300$"))
+        assertTrue(lines.contains("*الدفعات المستلمة بالليرة*"))
+        assertTrue(lines.contains("• دفعة مستلمة: 700,000 ل.ل"))
+        // A payment is never in a debts list.
+        val debtsStart = lines.indexOf("*تفاصيل الديون بالليرة*")
+        val paymentsStart = lines.indexOf("*الدفعات المستلمة بالليرة*")
+        val debtsBlock = lines.subList(debtsStart, paymentsStart)
+        assertTrue("the payment is not among the debts", debtsBlock.none { it.contains("دفعة مستلمة") })
 
-        // The currency is named in the title and in the closing balance only.
-        assertTrue(lines.contains("*الدولار*"))
-        assertTrue(lines.contains("*الليرة*"))
-        assertTrue(lines.contains("الديون: 300 · الدفعات: 0 · *الرصيد: 300$*"))
-        assertTrue(lines.contains("الديون: 1,300,000 · الدفعات: 700,000 · *الرصيد: 600,000 ل.ل*"))
-        assertTrue("dollars come first", text.indexOf("*الدولار*") < text.indexOf("*الليرة*"))
+        // Every movement appears exactly once, and the date is not repeated per movement.
+        assertEquals(1, lines.count { it.contains("• أجهزة: 300$") })
+        assertEquals(1, lines.count { it.contains("• قطع: 1,300,000 ل.ل") })
+        assertEquals(1, lines.count { it == "18/12" })
 
-        // The closing words.
-        assertEquals("يوجد مبلغ مستحق", lines[lines.size - 2])
-        assertEquals("قيد — دفتر ديون المحل", lines.last())
+        // The remaining is debts minus payments, and matches the sheet.
+        val sheetUsd = Statement.totals(Statement.rows("c1", entries, Currency.USD))
+        assertEquals(30_000L, sheetUsd.balance)
+        assertEquals("شكراً لتعاملكم معنا — قيد", lines.last())
+    }
+
+    @Test
+    fun theSummaryOnlyVariantCarriesEveryTotalAndNoMovements() {
+        val entries = (1..25).map { index ->
+            debt("d$index", 1_000L, Currency.USD, "2026-12-" + (index % 28 + 1).toString().padStart(2, '0'), "قطع")
+        }
+        val who = customer().copy(accountNo = 5)
+        assertTrue("a long history asks first", Statement.isLong(who.id, entries))
+        val text = Statement.text(who, entries, today, withDetails = false)
+        assertTrue(text.contains("*ملخص الحساب*"))
+        assertTrue(text.contains("الدولار: الديون 250$ · الدفعات 0$ · *المتبقي 250$*"))
+        assertFalse("no movements in the summary only", text.contains("•"))
+        assertFalse(text.contains("*تفاصيل الديون بالدولار*"))
+
+        val full = Statement.text(who, entries, today, withDetails = true)
+        assertEquals("every movement appears once", 25, full.split("\n").count { it.startsWith("• ") })
     }
 
     @Test

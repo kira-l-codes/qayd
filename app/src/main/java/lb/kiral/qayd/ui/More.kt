@@ -84,6 +84,7 @@ fun StatementScreen(state: QaydState, customerId: String) {
     val today = QDate.todayIso()
     val entries = state.entries
     val listState = rememberLazyListState()
+    var textChoice by remember { mutableStateOf(false) }
     val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
@@ -139,11 +140,43 @@ fun StatementScreen(state: QaydState, customerId: String) {
             )
             PillButton(
                 text = "نص",
-                onClick = { Share.text(context, Statement.text(customer, entries, today)) },
+                onClick = {
+                    // A long history asks first: every movement, or only the summary.
+                    if (Statement.isLong(customer.id, entries)) {
+                        textChoice = true
+                    } else {
+                        Share.text(context, Statement.text(customer, entries, today))
+                    }
+                },
                 filled = false,
                 modifier = Modifier.weight(1f),
                 testTag = "share-text"
             )
+        }
+
+        if (textChoice) {
+            OverlaySheet(title = "إرسال النص", onDismiss = { textChoice = false }) {
+                SheetAction(
+                    icon = Icons.Rounded.Share,
+                    label = "مع كل الحركات",
+                    value = "${entries.count { it.customerId == customer.id }} حركة",
+                    onClick = {
+                        textChoice = false
+                        Share.text(context, Statement.text(customer, entries, today, withDetails = true))
+                    },
+                    modifier = Modifier.testTag("text-all")
+                )
+                SheetAction(
+                    icon = Icons.Rounded.Check,
+                    label = "الملخص فقط",
+                    value = "الملخص والأرقام",
+                    onClick = {
+                        textChoice = false
+                        Share.text(context, Statement.text(customer, entries, today, withDetails = false))
+                    },
+                    modifier = Modifier.testTag("text-summary")
+                )
+            }
         }
     }
 }

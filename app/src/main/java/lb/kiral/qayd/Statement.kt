@@ -29,6 +29,10 @@ object Statement {
 
     data class Totals(val debt: Long, val payment: Long, val balance: Long)
 
+    /** One currency's movements, oldest first, in the order the sheet prints them. */
+    fun movements(customerId: String, entries: List<Entry>, currency: Currency): List<Entry> =
+        Balances.timeline(customerId, entries).filter { it.currency == currency }.reversed()
+
     /** The rows of one currency, oldest first, with the balance moving with every line. */
     fun rows(customerId: String, entries: List<Entry>, currency: Currency): List<Row> {
         var running = 0L
@@ -71,44 +75,100 @@ object Statement {
     // ------------------------------------------------------------------ the text
 
     /**
-     * The statement as a WhatsApp message, not a table: one line per movement, the currency named in
-     * its section title and again only in the closing balance, debts positive and payments negative
-     * the way the sheet shows them, and the three figures of each currency on one quiet line.
+     * The statement as a WhatsApp message he would be glad to send: the summary first, then the
+     * movements grouped by day, debts and payments in their own lists, and no running balance at all
+     * — that belongs to the sheet.
      */
-    fun text(customer: Customer, entries: List<Entry>, today: String): String {
+    fun text(customer: Customer, entries: List<Entry>, today: String, withDetails: Boolean = true): String {
+        val usd = rows(customer.id, entries, Currency.USD)
+        val lbp = rows(customer.id, entries, Currency.LBP)
         val lines = ArrayList<String>()
-        lines += "*كشف حساب — ${customer.name}*"
+        lines += "قيد – دفتر ديون المحل 🧾"
+        lines += "كشف حساب: ${customer.name}"
         val head = ArrayList<String>()
         if (customer.accountNo > 0) head += "رقم الحساب: ${customer.accountNo}"
         head += QDate.format(today)
         lines += head.joinToString(" · ")
 
+        if (usd.isEmpty() && lbp.isEmpty()) {
+            lines += ""
+            lines += "لا توجد حركات على هذا الحساب"
+            lines += ""
+            lines += "شكراً لتعاملكم معنا — قيد"
+            return lines.joinToString("\n")
+        }
+
+        // The summary always comes first, whatever is below it.
+        lines += ""
+        lines += "*ملخص الحساب*"
         var owed = false
         for (currency in listOf(Currency.USD, Currency.LBP)) {
-            val rows = rows(customer.id, entries, currency)
+            val rows = if (currency == Currency.USD) usd else lbp
             if (rows.isEmpty()) continue
             val totals = totals(rows)
             if (totals.balance != 0L) owed = true
-            lines += ""
-            lines += if (currency == Currency.USD) "*الدولار*" else "*الليرة*"
-            for (row in rows) {
-                val change = signed(row)
-                val sign = if (change < 0) "−" else "+"
-                val amount = Money.format(if (change < 0) -change else change, currency)
-                val date = row.date.split("/").take(2).joinToString("/")
-                lines += "$date · ${row.details} $sign$amount → ${Money.format(row.balance, currency)}"
-            }
             val mark = if (currency == Currency.USD) "$" else " ل.ل"
-            lines += "الديون: ${Money.format(totals.debt, currency)} · " +
-                "الدفعات: ${Money.format(totals.payment, currency)} · " +
-                "*الرصيد: ${Money.format(totals.balance, currency)}$mark*"
+            val name = if (currency == Currency.USD) "الدولار" else "الليرة"
+            lines += "$name: الديون ${Money.format(totals.debt, currency)}$mark · " +
+                "الدفعات ${Money.format(totals.payment, currency)}$mark · " +
+                "*المتبقي ${Money.format(totals.balance, currency)}$mark*"
+        }
+        lines += ""
+        lines += if (owed) "⚠️ يوجد مبلغ مستحق" else "✅ الحساب مسدد بالكامل"
+
+        if (withDetails) {
+            for (currency in listOf(Currency.USD, Currency.LBP)) {
+                val rows = if (currency == Currency.USD) usd else lbp
+                if (rows.isEmpty()) continue
+                val debts = movements(customer.id, entries, currency).filter { it.kind == EntryKind.DEBT }
+                val payments = movements(customer.id, entries, currency).filter { it.kind == EntryKind.PAYMENT }
+                val name = if (currency == Currency.USD) "الدولار" else "الليرة"
+                val mark = if (currency == Currency.USD) "$" else " ل.ل"
+                if (debts.isNotEmpty()) {
+                    lines += ""
+                    lines += "*تفاصيل الديون بال$name*"
+                    lines += bullets(debts, currency, mark)
+                }
+                if (payments.isNotEmpty()) {
+                    lines += ""
+                    lines += "*الدفعات المستلمة بال$name*"
+                    lines += bullets(payments, currency, mark)
+                }
+            }
         }
 
         lines += ""
-        lines += if (owed) "يوجد مبلغ مستحق" else "الحساب مسدّد"
-        lines += "قيد — دفتر ديون المحل"
+        lines += "شكراً لتعاملكم معنا — قيد"
         return lines.joinToString("\n")
     }
+
+    /** A day, then that day's movements under it: the date is never repeated on every bullet. */
+    private fun bullets(entries: List<Entry>, currency: Currency, mark: String): List<String> {
+        val lines = ArrayList<String>()
+        var day = ""
+        for (entry in entries) {
+            val date = QDate.format(entry.date)
+            if (date != day) {
+                lines += date.split("/").take(2).joinToString("/")
+                day = date
+            }
+            val what = if (entry.kind == EntryKind.PAYMENT) {
+                "دفعة مستلمة"
+            } else if (entry.category.isNotBlank()) {
+                entry.category
+            } else if (entry.note.isNotBlank()) {
+                entry.note
+            } else {
+                "دين"
+            }
+            lines += "• $what: ${Money.format(entry.amount, currency)}$mark"
+        }
+        return lines
+    }
+
+    /** A history long enough that he is asked whether to send it all or only the summary. */
+    fun isLong(customerId: String, entries: List<Entry>): Boolean =
+        Balances.timeline(customerId, entries).size > 20
 
     // ------------------------------------------------------------------ the sheet
 
