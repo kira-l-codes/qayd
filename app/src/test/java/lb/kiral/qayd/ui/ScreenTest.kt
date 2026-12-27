@@ -11,6 +11,14 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -492,5 +500,39 @@ class ScreenTest {
         compose.onNodeWithText("علي حسن", substring = true).assertExists()
         compose.onNodeWithText("أحمد صبّاح", substring = true).assertDoesNotExist()
         shot("27-search-dark")
+    }
+
+    @Test
+    fun theWordStaysOnOneLineAtALargeFontScale() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            // The phone's font set large, which is what broke the word on his own phone.
+            val base = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 1.3f)) {
+                QaydTheme(ThemeMode.DARK) { AppBackground { SplashScreen(onDone = {}) } }
+            }
+        }
+        compose.mainClock.advanceTimeBy(1700)
+        val bounds = compose.onNodeWithText("قيد").getBoundsInRoot()
+        assertTrue("the word is one line: ${bounds.width} wide by ${bounds.height} tall", bounds.width > bounds.height)
+        shot("34-splash-fontscale-dark")
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Test
+    fun theWordStaysOnOneLineOnANarrowPhone() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            QaydTheme(ThemeMode.LIGHT) {
+                AppBackground {
+                    Box(Modifier.width(300.dp).fillMaxHeight()) { SplashScreen(onDone = {}) }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(1700)
+        val bounds = compose.onNodeWithText("قيد").getBoundsInRoot()
+        assertTrue("the word is one line: ${bounds.width} wide by ${bounds.height} tall", bounds.width > bounds.height)
+        shot("35-splash-narrow-light")
+        compose.mainClock.autoAdvance = true
     }
 }

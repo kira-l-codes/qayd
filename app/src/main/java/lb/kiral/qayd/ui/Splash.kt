@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,7 +29,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
@@ -64,7 +68,7 @@ fun SplashScreen(onDone: () -> Unit) {
         onDone()
     }
 
-    Box(
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .alpha(fade.value)
@@ -72,6 +76,21 @@ fun SplashScreen(onDone: () -> Unit) {
             .testTag("splash"),
         contentAlignment = Alignment.Center
     ) {
+        val measurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        val base = Type.hero.copy(fontSize = 96.sp, lineHeight = 124.sp)
+        // How wide «قيد» wants to be at the base size, measured with the phone's own font scale.
+        val measured = remember(measurer, base, density) {
+            measurer.measure(AnnotatedString("قيد"), base, maxLines = 1, softWrap = false)
+        }
+        val room = with(density) { maxWidth.toPx() } * 0.92f
+        // A word that would not fit is set smaller, never wrapped: one line at every font scale.
+        val fit = if (measured.size.width > room && measured.size.width > 0) room / measured.size.width else 1f
+        val wordStyle = base.copy(
+            fontSize = (96f * fit).sp,
+            lineHeight = (124f * fit).sp
+        )
+
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.graphicsLayer {
@@ -110,9 +129,11 @@ fun SplashScreen(onDone: () -> Unit) {
             ) {
                 Text(
                     "قيد",
-                    style = Type.hero.copy(fontSize = 96.sp, lineHeight = 124.sp),
+                    style = wordStyle,
                     color = colors.text,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false
                 )
                 // A light glint crosses the word once it is written.
                 if (glint.value > 0.01f && glint.value < 0.99f) {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.1
+
+- The opening word «قيد» stays on one line at every font size and on narrow phones: it is set a
+  little smaller when the phone's own font is large, never wrapped, and the ink still runs from the
+  right edge leftwards with the pen tip at its head.
+
 ## 1.4.0
 
 - The opening: «قيد» is written across the screen from its first letter, the ink running out from
