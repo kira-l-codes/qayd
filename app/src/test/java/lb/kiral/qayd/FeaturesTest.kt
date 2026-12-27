@@ -298,6 +298,85 @@ class FeaturesTest {
         }
     }
 
+    /** Where the ink ends on a page, as a share of the printable height. */
+    private fun fillOf(page: Bitmap): Float {
+        val from = (page.height * 0.05f).toInt()
+        val to = (page.height * 0.93f).toInt()
+        var lowest = -1
+        for (y in to - 1 downTo from step 2) {
+            var inked = false
+            for (x in 0 until page.width step 4) {
+                if (page.getPixel(x, y) != android.graphics.Color.WHITE) {
+                    inked = true
+                    break
+                }
+            }
+            if (inked) {
+                lowest = y
+                break
+            }
+        }
+        if (lowest < 0) return 0f
+        return (lowest - from).toFloat() / (to - from)
+    }
+
+    /** His fifteen-movement customer: the page must fill, not sit blank under the cards. */
+    @Test
+    fun hisFifteenMovementCustomerFillsItsFirstPage() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val who = Customer(id = "m2", name = "محمود درويش", createdAt = 8L, accountNo = 1)
+        val dollars = listOf(10, 30, 5, 5, 9, 7, 14, 12, 9, 95, 14, 18, 76, 33, 24)
+        val lines = dollars.mapIndexed { index, amount ->
+            Entry(
+                "md$index", "m2", EntryKind.DEBT, amount * 100L, Currency.USD,
+                "2026-12-" + (index + 1).toString().padStart(2, '0'), "", index.toLong(), "قطع"
+            )
+        } + listOf(
+            Entry("ml1", "m2", EntryKind.DEBT, 40_000_000L, Currency.LBP, "2026-12-20", "", 20L, "ايجار"),
+            Entry("ml2", "m2", EntryKind.DEBT, 60_000_000L, Currency.LBP, "2026-12-21", "", 21L, "تسريح")
+        )
+        val pages = Statement.pages(context, who, lines, today)
+        val fills = pages.map { "%.0f%%".format(fillOf(it) * 100) }
+        val dump = File("build/screenshots/30-fills.txt")
+        dump.parentFile?.mkdirs()
+        dump.writeText("pages=${pages.size} fills=$fills\n")
+        assertEquals("two pages, fills=$fills", 2, pages.size)
+        assertTrue("the first page fills, not blank: $fills", fillOf(pages.first()) >= 0.35f)
+        pages.forEachIndexed { index, page ->
+            val file = File("build/screenshots/31-fifteen-page-${index + 1}.png")
+            FileOutputStream(file).use { page.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        // The footer exists once, on the last page.
+        assertTrue(
+            "no footer on page 1",
+            !inkIn(pages.first(), (pages.first().height * 0.95f).toInt(), (pages.first().height * 0.995f).toInt(), 0.3f, 0.7f)
+        )
+        val last = pages.last()
+        assertTrue(
+            "footer on the last page",
+            inkIn(last, (last.height * 0.95f).toInt(), (last.height * 0.995f).toInt(), 0.3f, 0.7f)
+        )
+    }
+
+    @Test
+    fun aShortStatementStaysOnePageAndALongOneHasNoBlankPage() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val who = Customer(id = "m3", name = "قصير", createdAt = 8L, accountNo = 3)
+        val three = (1..3).map {
+            Entry("s$it", "m3", EntryKind.DEBT, 1_000L, Currency.USD, "2026-12-0$it", "", it.toLong(), "قطع")
+        }
+        assertEquals(1, Statement.pages(context, who, three, today).size)
+
+        val many = (1..40).map {
+            Entry("l$it", "m3", EntryKind.DEBT, 1_000L, Currency.USD, "2026-11-01", "", it.toLong(), "قطع")
+        }
+        val pages = Statement.pages(context, who, many, today)
+        assertTrue("a long statement takes pages: ${pages.size}", pages.size > 1)
+        pages.forEachIndexed { index, page ->
+            assertTrue("page ${index + 1} is not blank", fillOf(page) > 0.2f)
+        }
+    }
+
     @Test
     fun hisNineMovementCustomerComesOutAsOnePage() {
         val context: Context = ApplicationProvider.getApplicationContext()

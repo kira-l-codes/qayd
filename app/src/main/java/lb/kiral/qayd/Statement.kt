@@ -356,7 +356,10 @@ object Statement {
             }
         }
 
-        /** A row or a block only starts where it fits whole; otherwise the sheet turns the page. */
+        /** Under this share of the page, moving a section whole would leave a page nearly empty. */
+    private const val FILL_ENOUGH = 0.35f
+
+    /** A row or a block only starts where it fits whole; otherwise the sheet turns the page. */
         private fun ensure(needed: Float) {
             if (!breaks) return
             if (y + needed > PAGE_H - gaps.footerTop) newPage(continued = true)
@@ -514,14 +517,23 @@ object Statement {
             val lines = rows.size.coerceAtLeast(1)
             val whole = headHeight + lines * ROW_H + footHeight
             // Room a section has when it starts at the top of a fresh page.
-            val roomOnAFreshPage = PAGE_H - gaps.footerTop - (M + 60f)
-            if (whole <= roomOnAFreshPage) {
-                // A section that fits on a page is never split: it moves whole, head included.
-                ensure(whole)
-            } else {
-                // A section longer than a page has to split; it only needs a head, one whole row
-                // and room to start.
-                ensure(headHeight + ROW_H)
+            val bottom = PAGE_H - gaps.footerTop
+            val roomOnAFreshPage = bottom - (M + 60f)
+            val left = bottom - y
+            val fill = ((y - M) / (bottom - M)).coerceIn(0f, 1f)
+            // How many whole rows would fit here if the section were split at this point.
+            val rowsThatFit = ((left - headHeight - 4f) / ROW_H).toInt()
+
+            when {
+                // It fits where it stands: draw it whole.
+                whole <= left -> Unit
+                // Longer than a page: it has to split, head and one whole row on this page.
+                whole > roomOnAFreshPage -> ensure(headHeight + ROW_H)
+                // The page would be left nearly empty by moving the section: fill it instead, as
+                // long as that leaves a proper run of rows and not a one or two row stub.
+                fill < FILL_ENOUGH && rowsThatFit >= 3 -> ensure(headHeight + ROW_H)
+                // Otherwise a short page is better than a broken section: move it whole.
+                else -> ensure(whole)
             }
             sectionHead(currency)
 
