@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.unit.Density
@@ -347,11 +348,12 @@ class ScreenTest {
         compose.waitForIdle()
         assertTrue(state.route is Route.Statement)
         compose.onNodeWithTag("statement").assertExists()
-        // One block per currency, so each of the three labels is written twice.
-        compose.onAllNodesWithText("عليه", substring = true).assertCountEquals(2)
-        compose.onAllNodesWithText("الباقي", substring = true).assertCountEquals(2)
+        // Two tables, each with its own column heads and its own totals.
         compose.onNodeWithTag("statement-usd").assertExists()
         compose.onNodeWithTag("statement-lbp").assertExists()
+        compose.onAllNodesWithText("الرصيد", substring = true).assertCountEquals(2)
+        compose.onAllNodesWithText("الإجمالي", substring = true).assertCountEquals(2)
+        compose.onAllNodesWithText("التاريخ", substring = true).assertCountEquals(2)
         compose.onNodeWithTag("share-image").assertExists()
         compose.onNodeWithTag("share-text").assertExists()
         shot("22-statement-dark")
@@ -514,7 +516,9 @@ class ScreenTest {
         }
         compose.mainClock.advanceTimeBy(1700)
         val bounds = compose.onNodeWithText("قيد").getBoundsInRoot()
-        assertTrue("the word is one line: ${bounds.width} wide by ${bounds.height} tall", bounds.width > bounds.height)
+        val wide = bounds.right.value - bounds.left.value
+        val tall = bounds.bottom.value - bounds.top.value
+        assertTrue("the word is one line: $wide wide by $tall tall", wide > tall)
         shot("34-splash-fontscale-dark")
         compose.mainClock.autoAdvance = true
     }
@@ -531,7 +535,9 @@ class ScreenTest {
         }
         compose.mainClock.advanceTimeBy(1700)
         val bounds = compose.onNodeWithText("قيد").getBoundsInRoot()
-        assertTrue("the word is one line: ${bounds.width} wide by ${bounds.height} tall", bounds.width > bounds.height)
+        val wide = bounds.right.value - bounds.left.value
+        val tall = bounds.bottom.value - bounds.top.value
+        assertTrue("the word is one line: $wide wide by $tall tall", wide > tall)
         shot("35-splash-narrow-light")
         compose.mainClock.autoAdvance = true
     }

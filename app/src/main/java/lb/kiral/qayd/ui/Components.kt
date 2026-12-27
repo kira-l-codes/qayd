@@ -311,16 +311,19 @@ fun PillButton(
         border = if (filled) null else BorderStroke(1.dp, colors.hairline),
         shadowElevation = if (filled) 14.dp else 0.dp
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 15.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+        // The pill keeps the size it had: a wrapping pill wraps its content, and a pill that is given
+        // the full width centres its label and icon inside it.
+        Box(
+            Modifier.padding(horizontal = 22.dp, vertical = 15.dp),
+            contentAlignment = Alignment.Center
         ) {
-            if (icon != null) {
-                Icon(icon, null, modifier = Modifier.size(19.dp))
-                Spacer(Modifier.width(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (icon != null) {
+                    Icon(icon, null, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(text, style = Type.label, fontSize = 15.sp)
             }
-            Text(text, style = Type.label, fontSize = 15.sp)
         }
     }
 }
@@ -1116,10 +1119,9 @@ fun DangerPillButton(text: String, onClick: () -> Unit, modifier: Modifier = Mod
         color = colors.danger,
         contentColor = Color.White
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 15.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            Modifier.padding(horizontal = 20.dp, vertical = 15.dp),
+            contentAlignment = Alignment.Center
         ) {
             Text(text, style = Type.label, fontSize = 15.sp)
         }

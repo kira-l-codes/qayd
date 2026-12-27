@@ -10,183 +10,249 @@ import android.graphics.Typeface
 import androidx.core.content.res.ResourcesCompat
 
 /**
- * The account a customer is shown when there is an argument: every debt and every payment with its
- * date, then what he took, what he paid and what is left, each currency in its own block so the two
- * can never be mixed. It leaves the phone as WhatsApp text, or as one clean picture drawn here so the
- * shared image carries no phone chrome around it.
+ * The account a customer is shown when there is an argument: two tables, one for dollars and one for
+ * lira, each with the date, what happened, what was taken, what was paid and the balance running down
+ * the side. It leaves the phone as WhatsApp text, or as one clean white sheet drawn here, so it reads
+ * the same printed on paper and sent as a picture.
  */
 object Statement {
 
-    /** The statement as WhatsApp text; *stars* are WhatsApp's own bold. */
+    /** One line of a currency table: the balance is what is left after that line. */
+    data class Row(
+        val date: String,
+        val details: String,
+        val debt: Long,
+        val payment: Long,
+        val balance: Long
+    )
+
+    data class Totals(val debt: Long, val payment: Long, val balance: Long)
+
+    /** The rows of one currency, oldest first, with the balance moving with every line. */
+    fun rows(customerId: String, entries: List<Entry>, currency: Currency): List<Row> {
+        var running = 0L
+        return Balances.timeline(customerId, entries)
+            .filter { it.currency == currency }
+            .reversed()
+            .map { entry ->
+                val debt = if (entry.kind == EntryKind.DEBT) entry.amount else 0L
+                val payment = if (entry.kind == EntryKind.PAYMENT) entry.amount else 0L
+                running += debt - payment
+                Row(
+                    date = QDate.format(entry.date),
+                    details = details(entry),
+                    debt = debt,
+                    payment = payment,
+                    balance = running
+                )
+            }
+    }
+
+    fun totals(rows: List<Row>): Totals = Totals(
+        debt = rows.sumOf { it.debt },
+        payment = rows.sumOf { it.payment },
+        balance = rows.lastOrNull()?.balance ?: 0L
+    )
+
+    /** «دين · أجهزة», «دفعة», and the note when there is one. */
+    fun details(entry: Entry): String {
+        val kind = if (entry.kind == EntryKind.DEBT) "دين" else "دفعة"
+        val parts = ArrayList<String>()
+        parts += kind
+        if (entry.kind == EntryKind.DEBT && entry.category.isNotBlank()) parts += entry.category
+        if (entry.note.isNotBlank()) parts += entry.note
+        return parts.joinToString(" · ")
+    }
+
+    // ------------------------------------------------------------------ the text
+
+    /** The statement as WhatsApp text: the same two tables, the same columns, in plain lines. */
     fun text(customer: Customer, entries: List<Entry>, today: String): String {
-        val balance = Balances.balance(customer.id, entries)
         val lines = ArrayList<String>()
         lines += "*قيد — دفتر ديون المحل*"
         lines += "كشف حساب: ${customer.name}"
         if (customer.phone.isNotBlank()) lines += customer.phone
         lines += "التاريخ: ${QDate.format(today)}"
-        lines += ""
-        val timeline = Balances.timeline(customer.id, entries).reversed()
-        if (timeline.isEmpty()) {
-            lines += "لا حركات بعد."
-        } else {
-            for (entry in timeline) {
-                val parts = ArrayList<String>()
-                parts += QDate.format(entry.date)
-                parts += if (entry.kind == EntryKind.DEBT) "دين" else "دفعة"
-                parts += Money.ltr((if (entry.kind == EntryKind.DEBT) "+" else "−") + Money.display(entry.amount, entry.currency))
-                if (entry.category.isNotBlank()) parts += entry.category
-                if (entry.note.isNotBlank()) parts += entry.note
-                lines += "• " + parts.joinToString(" · ")
+        for (currency in listOf(Currency.USD, Currency.LBP)) {
+            lines += ""
+            lines += if (currency == Currency.USD) "*دولار*" else "*ليرة*"
+            lines += "التاريخ | التفاصيل | دين | دفعة | الرصيد"
+            val rows = rows(customer.id, entries, currency)
+            if (rows.isEmpty()) {
+                lines += "لا حركات | | — | — | —"
+            } else {
+                for (row in rows) {
+                    lines += listOf(
+                        row.date,
+                        row.details,
+                        if (row.debt == 0L) "—" else Money.format(row.debt, currency),
+                        if (row.payment == 0L) "—" else Money.format(row.payment, currency),
+                        Money.format(row.balance, currency)
+                    ).joinToString(" | ")
+                }
             }
+            val totals = totals(rows)
+            lines += listOf(
+                "*الإجمالي*",
+                "",
+                "*" + Money.format(totals.debt, currency) + "*",
+                "*" + Money.format(totals.payment, currency) + "*",
+                "*" + Money.format(totals.balance, currency) + "*"
+            ).joinToString(" | ")
         }
-        lines += ""
-        lines += currencyLines(Currency.USD, balance.usdDebts, balance.usdPayments, balance.usd)
-        lines += ""
-        lines += currencyLines(Currency.LBP, balance.lbpDebts, balance.lbpPayments, balance.lbp)
         return lines.joinToString("\n")
     }
 
-    /** One currency's three figures, under its own heading, never on a line with the other. */
-    fun currencyLines(currency: Currency, debts: Long, payments: Long, net: Long): String {
-        val head = if (currency == Currency.USD) "*دولار*" else "*ليرة*"
-        return listOf(
-            head,
-            "عليه: " + Money.ltr(Money.display(debts, currency)),
-            "دفع: " + Money.ltr(Money.display(payments, currency)),
-            "*الباقي: " + Money.ltr(Money.display(net, currency)) + "*"
-        ).joinToString("\n")
-    }
-
-    // ------------------------------------------------------------------ the picture
+    // ------------------------------------------------------------------ the sheet
 
     private const val W = 1080
     private const val PAD = 64f
-    private const val ROW = 78f
-    private const val BLOCK = 208f
+    private const val HEADER = 48f
+    private const val LINE = 60f
+    private const val TOTAL = 70f
 
-    private const val INK = 0xFF0A1512.toInt()
+    private const val COL_DATE = 150f
+    private const val COL_DETAILS = 300f
+    private const val COL_DEBT = 160f
+    private const val COL_PAY = 160f
+    private const val COL_BALANCE = 182f
+
+    private const val INK = 0xFF101A16.toInt()
     private const val MUTED = 0xFF5A6B65.toInt()
     private const val FAINT = 0xFF8B9A94.toInt()
     private const val MINT = 0xFF0FA96F.toInt()
     private const val CLAY = 0xFFA85C43.toInt()
-    private const val HAIR = 0xFFE6EAE8.toInt()
+    private const val HAIR = 0xFFDDE4E0.toInt()
     private const val PAGE = 0xFFFFFFFF.toInt()
-    private const val PAGE_SOFT = 0xFFF5F8F6.toInt()
+    private const val BAND = 0xFFF4F7F5.toInt()
 
-    /** The whole statement as one PNG-ready bitmap, sized to its content. */
+    /** The whole statement as one white sheet, sized to its two tables. */
     fun image(context: Context, customer: Customer, entries: List<Entry>, today: String): Bitmap {
-        val balance = Balances.balance(customer.id, entries)
-        val timeline = Balances.timeline(customer.id, entries).reversed()
         val regular = font(context, R.font.cairo, Typeface.NORMAL)
         val bold = font(context, R.font.cairo_bold, Typeface.BOLD)
+        val usd = rows(customer.id, entries, Currency.USD)
+        val lbp = rows(customer.id, entries, Currency.LBP)
 
-        val rows = timeline.size.coerceAtLeast(1)
-        val height = (330f + rows * ROW + 60f + 2 * BLOCK + 40f + 120f).toInt()
-
+        val height = (300f + tableHeight(usd) + 50f + tableHeight(lbp) + 120f).toInt()
         val bitmap = Bitmap.createBitmap(W, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(PAGE)
 
-        val ink = paint(regular, 34f, INK)
-        val small = paint(regular, 28f, MUTED)
-        val faint = paint(regular, 26f, FAINT)
-        val strong = paint(bold, 58f, INK)
-        val name = paint(bold, 46f, INK)
-        val amount = paint(bold, 34f, INK)
+        val ink = paint(regular, 32f, INK)
+        val small = paint(regular, 26f, MUTED)
+        val faint = paint(regular, 24f, FAINT)
+        val strong = paint(bold, 52f, INK)
 
-        // The mint strip at the top is the app's own mark, and the only colour above the rows.
-        canvas.drawRect(0f, 0f, W.toFloat(), 14f, paint(regular, 1f, MINT).apply { style = Paint.Style.FILL })
+        canvas.text("قيد", W - PAD, 104f, strong)
+        canvas.text("دفتر ديون المحل", W - PAD, 148f, small)
+        canvas.text("كشف حساب", PAD, 104f, ink)
+        canvas.text(QDate.format(today), PAD, 146f, faint)
 
-        canvas.text("قيد", W - PAD, 108f, strong)
-        canvas.text("دفتر ديون المحل", W - PAD, 156f, small)
-        canvas.text("كشف حساب", PAD, 108f, ink)
-        canvas.text(QDate.format(today), PAD, 152f, faint)
-
-        canvas.text(customer.name, W - PAD, 246f, name)
-        if (customer.phone.isNotBlank()) canvas.text(customer.phone, W - PAD, 292f, faint)
+        canvas.text(customer.name, W - PAD, 232f, paint(bold, 44f, INK))
+        if (customer.phone.isNotBlank()) canvas.text(customer.phone, W - PAD, 274f, faint)
         if (customer.promiseDate.isNotBlank()) {
-            canvas.text("الوعد: " + QDate.format(customer.promiseDate), PAD, 246f, faint)
+            canvas.text("الوعد: " + QDate.format(customer.promiseDate), PAD, 232f, faint)
         }
 
-        canvas.drawRect(PAD, 330f, W - PAD, 332f, paint(regular, 1f, HAIR).apply { style = Paint.Style.FILL })
+        var y = 320f
+        y = table(canvas, regular, bold, Currency.USD, usd, y)
+        y += 50f
+        table(canvas, regular, bold, Currency.LBP, lbp, y)
 
-        var y = 400f
-        if (timeline.isEmpty()) {
-            canvas.text("لا حركات بعد.", W - PAD, y, small)
-            y += ROW
-        } else {
-            for (entry in timeline) {
-                val isDebt = entry.kind == EntryKind.DEBT
-                val head = ArrayList<String>()
-                head += QDate.format(entry.date)
-                head += if (isDebt) "دين" else "دفعة"
-                if (entry.category.isNotBlank()) head += entry.category
-                if (entry.note.isNotBlank()) head += entry.note
-                canvas.text(head.joinToString(" · "), W - PAD, y, ink)
-                canvas.text(
-                    Money.ltr((if (isDebt) "+" else "−") + Money.display(entry.amount, entry.currency)),
-                    PAD,
-                    y,
-                    paint(bold, 34f, if (isDebt) CLAY else MINT)
-                )
-                canvas.drawRect(PAD, y + 26f, W - PAD, y + 27f, paint(regular, 1f, HAIR).apply { style = Paint.Style.FILL })
-                y += ROW
-            }
-        }
-
-        y += 30f
-        canvas.drawRect(PAD, y, W - PAD, y + 2f, paint(regular, 1f, HAIR).apply { style = Paint.Style.FILL })
-        y += 44f
-
-        y = block(canvas, regular, bold, Currency.USD, balance.usdDebts, balance.usdPayments, balance.usd, y)
-        y += 30f
-        y = block(canvas, regular, bold, Currency.LBP, balance.lbpDebts, balance.lbpPayments, balance.lbp, y)
-
-        y += 40f
-        val footer = paint(regular, 26f, FAINT).apply { textAlign = Paint.Align.CENTER }
-        canvas.drawText("صدر من تطبيق قيد", W / 2f, y, footer)
-
+        val footer = paint(regular, 24f, FAINT).apply { textAlign = Paint.Align.CENTER }
+        canvas.drawText("صدر من تطبيق قيد", W / 2f, height - 50f, footer)
         return bitmap
     }
 
-    /** One currency of the picture: a panel with its heading and its own three figures. */
-    private fun block(
+    private fun tableHeight(rows: List<Row>): Float =
+        46f + HEADER + rows.size.coerceAtLeast(1) * LINE + TOTAL + 30f
+
+    /** One currency as a ruled table: heading, column heads, the lines, then the totals. */
+    private fun table(
         canvas: Canvas,
         regular: Typeface,
         bold: Typeface,
         currency: Currency,
-        debts: Long,
-        payments: Long,
-        net: Long,
+        rows: List<Row>,
         top: Float
     ): Float {
-        val panel = RectF(PAD - 18f, top, W - PAD + 18f, top + BLOCK - 26f)
-        canvas.drawRoundRect(panel, 28f, 28f, paint(regular, 1f, PAGE_SOFT).apply { style = Paint.Style.FILL })
+        var y = top
+        canvas.text(currency.titleAr, W - PAD, y, paint(bold, 34f, INK))
+        canvas.text(currency.tag, PAD, y, paint(regular, 26f, FAINT))
+        y += 26f
 
-        val heading = paint(bold, 30f, MUTED)
-        canvas.text(currency.titleAr, W - PAD, top + 40f, heading)
-        canvas.text(currency.tag, PAD, top + 40f, paint(regular, 26f, FAINT))
+        // The column heads, right to left: the date at the right edge, the balance at the left.
+        val head = paint(bold, 24f, MUTED)
+        canvas.text("التاريخ", W - PAD, y + 30f, head)
+        canvas.text("التفاصيل", W - PAD - COL_DATE, y + 30f, head)
+        canvas.text("دين", W - PAD - COL_DATE - COL_DETAILS, y + 30f, head)
+        canvas.text("دفعة", W - PAD - COL_DATE - COL_DETAILS - COL_DEBT, y + 30f, head)
+        canvas.text("الرصيد", PAD + COL_BALANCE, y + 30f, head)
+        y += HEADER
+        canvas.drawRect(PAD, y, W - PAD, y + 2f, paint(regular, 1f, INK).apply { style = Paint.Style.FILL })
+        y += 6f
 
-        val label = paint(regular, 28f, MUTED)
-        val value = paint(bold, 32f, INK)
-        val lines = listOf(
-            Triple("عليه", debts, INK),
-            Triple("دفع", payments, MINT),
-            Triple("الباقي", net, if (net < 0) CLAY else MINT)
-        )
-        var lineY = top + 88f
-        for ((title, figure, colour) in lines) {
-            canvas.text(title, W - PAD, lineY, label)
-            canvas.text(
-                Money.ltr(Money.display(figure, currency)),
-                PAD,
-                lineY,
-                value.apply { color = colour }
-            )
-            lineY += 42f
+        val cell = paint(regular, 26f, INK)
+        val number = paint(bold, 26f, INK)
+        val dash = paint(regular, 26f, FAINT)
+        val detailsPaint = paint(regular, 26f, INK)
+
+        if (rows.isEmpty()) {
+            canvas.text("لا حركات", W - PAD - COL_DATE, y + 36f, dash)
+            y += LINE
+            canvas.drawRect(PAD, y, W - PAD, y + 1f, paint(regular, 1f, HAIR).apply { style = Paint.Style.FILL })
+        } else {
+            for (row in rows) {
+                canvas.text(row.date, W - PAD, y + 36f, cell)
+                canvas.text(
+                    fit(row.details, detailsPaint, COL_DETAILS - 12f),
+                    W - PAD - COL_DATE,
+                    y + 36f,
+                    detailsPaint
+                )
+                canvas.text(
+                    if (row.debt == 0L) "—" else Money.format(row.debt, currency),
+                    W - PAD - COL_DATE - COL_DETAILS,
+                    y + 36f,
+                    if (row.debt == 0L) dash else paint(bold, 26f, CLAY)
+                )
+                canvas.text(
+                    if (row.payment == 0L) "—" else Money.format(row.payment, currency),
+                    W - PAD - COL_DATE - COL_DETAILS - COL_DEBT,
+                    y + 36f,
+                    if (row.payment == 0L) dash else paint(bold, 26f, MINT)
+                )
+                canvas.text(
+                    Money.format(row.balance, currency),
+                    PAD + COL_BALANCE,
+                    y + 36f,
+                    number
+                )
+                y += LINE
+                canvas.drawRect(PAD, y, W - PAD, y + 1f, paint(regular, 1f, HAIR).apply { style = Paint.Style.FILL })
+            }
         }
-        return top + BLOCK
+
+        // The foot of the table: what came in, what went out, and what is left.
+        val totals = totals(rows)
+        val foot = RectF(PAD - 14f, y + 8f, W - PAD + 14f, y + 8f + TOTAL - 12f)
+        canvas.drawRoundRect(foot, 18f, 18f, paint(regular, 1f, BAND).apply { style = Paint.Style.FILL })
+        val footBold = paint(bold, 28f, INK)
+        canvas.text("الإجمالي", W - PAD, y + 46f, footBold)
+        canvas.text(Money.format(totals.debt, currency), W - PAD - COL_DATE - COL_DETAILS, y + 46f, paint(bold, 28f, CLAY))
+        canvas.text(Money.format(totals.payment, currency), W - PAD - COL_DATE - COL_DETAILS - COL_DEBT, y + 46f, paint(bold, 28f, MINT))
+        canvas.text(Money.format(totals.balance, currency), PAD + COL_BALANCE, y + 46f, paint(bold, 30f, if (totals.balance < 0) CLAY else MINT))
+        return y + TOTAL
+    }
+
+    /** A detail that is too long for its column is cut with an ellipsis, never wrapped. */
+    private fun fit(text: String, paint: Paint, width: Float): String {
+        if (paint.measureText(text) <= width) return text
+        var cut = text
+        while (cut.isNotEmpty() && paint.measureText(cut + "…") > width) {
+            cut = cut.dropLast(1)
+        }
+        return cut + "…"
     }
 
     private fun paint(typeface: Typeface, size: Float, color: Int): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import lb.kiral.qayd.Balances
@@ -78,8 +79,6 @@ fun StatementScreen(state: QaydState, customerId: String) {
     if (customer == null) return
     val today = QDate.todayIso()
     val entries = state.entries
-    val balance = Balances.balance(customerId, entries)
-    val timeline = remember(customerId, entries) { Balances.timeline(customerId, entries).reversed() }
     val listState = rememberLazyListState()
     val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -92,7 +91,7 @@ fun StatementScreen(state: QaydState, customerId: String) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item(key = "sheet") {
-                StatementPreview(customer = customer, timeline = timeline, balance = balance, today = today)
+                StatementPreview(customer = customer, entries = entries, today = today)
             }
         }
 
@@ -137,8 +136,7 @@ fun StatementScreen(state: QaydState, customerId: String) {
 @Composable
 private fun StatementPreview(
     customer: Customer,
-    timeline: List<Entry>,
-    balance: Balances.CustomerBalance,
+    entries: List<Entry>,
     today: String
 ) {
     val colors = Qayd.colors
@@ -160,98 +158,98 @@ private fun StatementPreview(
                 Text(QDate.format(today), style = Type.small, color = colors.faint)
             }
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline))
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
         Text(customer.name, style = Type.row, color = colors.text)
         if (customer.phone.isNotBlank()) Text(customer.phone, style = Type.small, color = colors.faint)
         if (customer.promiseDate.isNotBlank()) {
             Text("الوعد: " + QDate.format(customer.promiseDate), style = Type.small, color = colors.muted)
         }
         Spacer(Modifier.height(12.dp))
-        if (timeline.isEmpty()) {
-            Text("لا حركات بعد.", style = Type.small, color = colors.faint)
-        } else {
-            for (entry in timeline) {
-                val isDebt = entry.kind == EntryKind.DEBT
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            listOfNotNull(
-                                QDate.format(entry.date),
-                                if (isDebt) "دين" else "دفعة",
-                                entry.category.ifBlank { null },
-                                entry.note.ifBlank { null }
-                            ).joinToString(" · "),
-                            style = Type.body,
-                            color = colors.text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        Money.ltr((if (isDebt) "+" else "−") + Money.display(entry.amount, entry.currency)),
-                        style = Type.amountSmall,
-                        color = if (isDebt) colors.clay else colors.mint
-                    )
-                }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline))
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        CurrencyBlock(Currency.USD, balance.usdDebts, balance.usdPayments, balance.usd)
-        Spacer(Modifier.height(10.dp))
-        CurrencyBlock(Currency.LBP, balance.lbpDebts, balance.lbpPayments, balance.lbp)
+        CurrencyTable(customer.id, entries, Currency.USD)
+        Spacer(Modifier.height(14.dp))
+        CurrencyTable(customer.id, entries, Currency.LBP)
     }
 }
 
-/** One currency of the statement: its own three figures, under its own heading. */
+/** One currency as the table it is printed as: date, details, taken, paid, balance. */
 @Composable
-private fun CurrencyBlock(currency: Currency, debts: Long, payments: Long, net: Long) {
+private fun CurrencyTable(customerId: String, entries: List<Entry>, currency: Currency) {
     val colors = Qayd.colors
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(colors.surfaceHigh)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-            .testTag("statement-" + currency.name.lowercase())
-    ) {
+    val rows = remember(customerId, entries, currency) { Statement.rows(customerId, entries, currency) }
+    val totals = remember(rows) { Statement.totals(rows) }
+    Column(Modifier.fillMaxWidth().testTag("statement-" + currency.name.lowercase())) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CurrencyTag(currency)
             Spacer(Modifier.width(6.dp))
             Text(currency.titleAr, style = Type.small, color = colors.faint)
         }
         Spacer(Modifier.height(6.dp))
-        FigureLine("عليه", Money.format(debts, currency) + " " + currency.tag, colors.text, false)
-        FigureLine("دفع", Money.format(payments, currency) + " " + currency.tag, colors.mint, false)
-        FigureLine(
-            "الباقي",
-            Money.format(net, currency) + " " + currency.tag,
-            if (net < 0) colors.danger else colors.mint,
-            true
+        TableRow(
+            date = "التاريخ",
+            details = "التفاصيل",
+            debt = "دين",
+            payment = "دفعة",
+            balance = "الرصيد",
+            header = true
         )
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.muted))
+        if (rows.isEmpty()) {
+            TableRow(date = "—", details = "لا حركات", debt = "—", payment = "—", balance = "—")
+        } else {
+            for (row in rows) {
+                TableRow(
+                    date = row.date,
+                    details = row.details,
+                    debt = if (row.debt == 0L) "—" else Money.format(row.debt, currency),
+                    payment = if (row.payment == 0L) "—" else Money.format(row.payment, currency),
+                    balance = Money.format(row.balance, currency),
+                    debtColor = colors.clay,
+                    paymentColor = colors.mint
+                )
+                Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline))
+            }
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.surfaceHigh)
+                .padding(horizontal = 6.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("الإجمالي", style = Type.small.copy(fontWeight = FontWeight.Bold), color = colors.text, modifier = Modifier.weight(1f))
+            Text(Money.format(totals.debt, currency), style = Type.small.copy(fontWeight = FontWeight.Bold), color = colors.clay, modifier = Modifier.width(56.dp), textAlign = TextAlign.Start)
+            Text(Money.format(totals.payment, currency), style = Type.small.copy(fontWeight = FontWeight.Bold), color = colors.mint, modifier = Modifier.width(56.dp), textAlign = TextAlign.Start)
+            Text(Money.format(totals.balance, currency), style = Type.small.copy(fontWeight = FontWeight.Bold), color = if (totals.balance < 0) colors.clay else colors.mint, modifier = Modifier.width(64.dp), textAlign = TextAlign.Start)
+        }
     }
 }
 
 @Composable
-private fun FigureLine(label: String, value: String, tint: Color, emphasis: Boolean) {
+private fun TableRow(
+    date: String,
+    details: String,
+    debt: String,
+    payment: String,
+    balance: String,
+    header: Boolean = false,
+    debtColor: Color? = null,
+    paymentColor: Color? = null
+) {
     val colors = Qayd.colors
+    val style = if (header) Type.small.copy(fontWeight = FontWeight.Bold) else Type.small
+    val tone = if (header) colors.muted else colors.text
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        Modifier.fillMaxWidth().padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, style = Type.small, color = colors.faint)
-        Spacer(Modifier.weight(1f))
-        Text(
-            Money.ltr(value),
-            style = if (emphasis) Type.row else Type.amountSmall,
-            color = tint
-        )
+        Text(details, style = style, color = tone, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(date, style = style, color = tone, maxLines = 1, modifier = Modifier.width(62.dp), textAlign = TextAlign.Start)
+        Text(debt, style = style, color = debtColor ?: tone, maxLines = 1, modifier = Modifier.width(56.dp), textAlign = TextAlign.Start)
+        Text(payment, style = style, color = paymentColor ?: tone, maxLines = 1, modifier = Modifier.width(56.dp), textAlign = TextAlign.Start)
+        Text(balance, style = style, color = if (header) tone else colors.text, maxLines = 1, modifier = Modifier.width(64.dp), textAlign = TextAlign.Start)
     }
 }
 

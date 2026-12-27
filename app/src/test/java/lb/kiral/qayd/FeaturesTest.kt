@@ -57,27 +57,40 @@ class FeaturesTest {
         assertTrue(text.contains("كشف حساب: أحمد صبّاح"))
         assertTrue(text.contains("70123456"))
         assertTrue(text.contains("26/12/2026"))
-        // Every movement, oldest first, with its date, kind, amount and category.
-        assertTrue(text.contains("02/12/2026 · دين · "))
-        assertTrue(text.contains("$300"))
-        assertTrue(text.contains("أجهزة"))
-        assertTrue(text.contains("18/12/2026 · دين · "))
-        assertTrue(text.contains("1,300,000 ل.ل"))
-        assertTrue(text.contains("قطع"))
-        assertTrue(text.contains("20/12/2026 · دفعة · "))
-        assertTrue(text.contains("700,000 ل.ل"))
-        val debtLine = text.indexOf("02/12/2026")
-        val paymentLine = text.indexOf("20/12/2026")
-        assertTrue("the statement runs oldest first", debtLine < paymentLine)
-        // The three figures, in both currencies, never added together.
-        // Each currency in its own block, its own three figures, never on a line together.
+        // Two tables, the same five columns in each.
         assertTrue(text.contains("*دولار*"))
         assertTrue(text.contains("*ليرة*"))
-        assertTrue(text.contains("عليه: "))
-        assertTrue(text.contains("دفع: "))
-        assertTrue(text.contains("الباقي: "))
-        assertTrue(text.contains("600,000 ل.ل"))
+        assertTrue(text.contains("التاريخ | التفاصيل | دين | دفعة | الرصيد"))
         assertTrue("dollars come first", text.indexOf("*دولار*") < text.indexOf("*ليرة*"))
+        // The dollars table: one debt, then the foot.
+        assertTrue(text.contains("02/12/2026 | دين · أجهزة | 300 | — | 300"))
+        assertTrue(text.contains("*الإجمالي* | | *300* | *0* | *300*"))
+        // The lira table: a debt then a payment, and the balance moving with each line.
+        assertTrue(text.contains("18/12/2026 | دين · قطع | 1,300,000 | — | 1,300,000"))
+        assertTrue(text.contains("20/12/2026 | دفعة | — | 700,000 | 600,000"))
+        assertTrue(text.contains("*الإجمالي* | | *1,300,000* | *700,000* | *600,000*"))
+    }
+
+    @Test
+    fun theBalanceOfEachTableRunsWithItsLines() {
+        val entries = listOf(
+            debt("e1", 30_000L, Currency.USD, "2026-12-02", "أجهزة"),
+            debt("e2", 20_000L, Currency.USD, "2026-12-05", "قطع"),
+            payment("e3", 10_000L, Currency.USD, "2026-12-09"),
+            debt("e4", 130_000_000L, Currency.LBP, "2026-12-18", "قطع")
+        )
+        val usd = Statement.rows("c1", entries, Currency.USD)
+        assertEquals(listOf(30_000L, 50_000L, 40_000L), usd.map { it.balance })
+        assertEquals(listOf(30_000L, 20_000L, 0L), usd.map { it.debt })
+        assertEquals(listOf(0L, 0L, 10_000L), usd.map { it.payment })
+        // The lira table is its own account: nothing from the dollars leaks into it.
+        val lbp = Statement.rows("c1", entries, Currency.LBP)
+        assertEquals(1, lbp.size)
+        assertEquals(130_000_000L, lbp.first().balance)
+        val totals = Statement.totals(usd)
+        assertEquals(50_000L, totals.debt)
+        assertEquals(10_000L, totals.payment)
+        assertEquals(40_000L, totals.balance)
     }
 
     @Test
