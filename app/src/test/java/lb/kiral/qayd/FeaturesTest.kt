@@ -131,6 +131,27 @@ class FeaturesTest {
     }
 
     @Test
+    fun theAmountColumnAddsUpToTheFinalBalance() {
+        val entries = listOf(
+            debt("e1", 10_000L, Currency.USD, "2026-12-01", "أجهزة"),
+            payment("e2", 3_000L, Currency.USD, "2026-12-02"),
+            debt("e3", 5_000L, Currency.USD, "2026-12-03", "قطع"),
+            payment("e4", 2_000L, Currency.USD, "2026-12-04")
+        )
+        val rows = Statement.rows("c1", entries, Currency.USD)
+        var running = 0L
+        for (row in rows) {
+            // What the sheet prints in the amount column is what the balance does.
+            running += Statement.signed(row)
+            assertEquals(row.balance, running)
+        }
+        assertEquals("the column adds up to the final balance", rows.last().balance, rows.sumOf { Statement.signed(it) })
+        assertEquals(10_000L, rows.last().balance)
+        // A debt adds and a payment takes away, so the column reads as the balance moving.
+        assertEquals(listOf(10_000L, -3_000L, 5_000L, -2_000L), rows.map { Statement.signed(it) })
+    }
+
+    @Test
     fun theStatementPictureIsDrawn() {
         val context: Context = ApplicationProvider.getApplicationContext()
         val entries = listOf(

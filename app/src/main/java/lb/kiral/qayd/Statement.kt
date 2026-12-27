@@ -49,6 +49,9 @@ object Statement {
             }
     }
 
+    /** What a line does to the balance: a debt adds to it, a payment takes away from it. */
+    fun signed(row: Row): Long = row.debt - row.payment
+
     fun totals(rows: List<Row>): Totals = Totals(
         debt = rows.sumOf { it.debt },
         payment = rows.sumOf { it.payment },
@@ -396,8 +399,8 @@ object Statement {
             canvas.drawRoundRect(chip, 19f, 19f, fill(if (debt) RED_BG else GREEN_BG))
             canvas.text(kind, chip.right - 14f, chip.centerY() + 8f, paint(bold, 21f, colour))
 
-            val amount = if (debt) row.debt else row.payment
-            canvas.money(amount, currency, COL_AMOUNT, baseline + 8f, paint(bold, 28f, colour), colour, sign = true)
+            // The amount column is what the line does to the balance: + for a debt, − for a payment.
+            canvas.money(signed(row), currency, COL_AMOUNT, baseline + 8f, paint(bold, 28f, colour), colour, sign = true)
             canvas.money(row.balance, currency, COL_BALANCE, baseline + 8f, paint(bold, 26f, NAVY), NAVY)
         }
 

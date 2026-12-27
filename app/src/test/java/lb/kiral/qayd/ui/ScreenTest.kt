@@ -349,13 +349,10 @@ class ScreenTest {
         compose.waitForIdle()
         assertTrue(state.route is Route.Statement)
         compose.onNodeWithTag("statement").assertExists()
-        // Two tables, each with its own column heads and its own totals.
-        compose.onNodeWithTag("statement-usd").assertExists()
-        compose.onNodeWithTag("statement-lbp").assertExists()
-        compose.onAllNodesWithText("الرصيد", substring = true).assertCountEquals(2)
-        compose.onAllNodesWithText("الإجمالي", substring = true).assertCountEquals(2)
-        compose.onAllNodesWithText("التاريخ", substring = true).assertCountEquals(2)
+        // The preview is the sheet itself, page by page.
+        compose.onNodeWithTag("statement-page-1").assertExists()
         compose.onNodeWithTag("share-image").assertExists()
+        compose.onNodeWithTag("share-pdf").assertExists()
         compose.onNodeWithTag("share-text").assertExists()
         shot("22-statement-dark")
     }

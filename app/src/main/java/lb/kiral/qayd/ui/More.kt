@@ -58,6 +58,9 @@ import lb.kiral.qayd.Entry
 import lb.kiral.qayd.EntryKind
 import lb.kiral.qayd.Money
 import java.io.File
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import lb.kiral.qayd.QDate
 import lb.kiral.qayd.QaydState
 import lb.kiral.qayd.ReportPeriod
@@ -151,37 +154,24 @@ private fun StatementPreview(
     entries: List<Entry>,
     today: String
 ) {
-    val colors = Qayd.colors
+    val context = LocalContext.current
+    // The preview is the sheet itself: the very pages that go out as a picture and as a PDF.
+    val pages = remember(customer, entries, today) { Statement.pages(context, customer, entries, today) }
     Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(colors.surface)
-            .border(1.dp, colors.hairline, RoundedCornerShape(24.dp))
-            .padding(16.dp)
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
-                Text("قيد", style = Type.title, color = colors.text)
-                Text("دفتر ديون المحل", style = Type.small, color = colors.faint)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text("كشف حساب", style = Type.label, color = colors.muted)
-                Text(QDate.format(today), style = Type.small, color = colors.faint)
-            }
+        pages.forEachIndexed { index, page ->
+            Image(
+                bitmap = page.asImageBitmap(),
+                contentDescription = "كشف حساب، صفحة ${index + 1}",
+                contentScale = ContentScale.FillWidth,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .testTag("statement-page-${index + 1}")
+            )
         }
-        Spacer(Modifier.height(12.dp))
-        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline))
-        Spacer(Modifier.height(12.dp))
-        Text(customer.name, style = Type.row, color = colors.text)
-        if (customer.phone.isNotBlank()) Text(customer.phone, style = Type.small, color = colors.faint)
-        if (customer.promiseDate.isNotBlank()) {
-            Text("الوعد: " + QDate.format(customer.promiseDate), style = Type.small, color = colors.muted)
-        }
-        Spacer(Modifier.height(12.dp))
-        CurrencyTable(customer.id, entries, Currency.USD)
-        Spacer(Modifier.height(14.dp))
-        CurrencyTable(customer.id, entries, Currency.LBP)
     }
 }
 
