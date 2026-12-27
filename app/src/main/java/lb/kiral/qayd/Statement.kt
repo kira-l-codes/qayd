@@ -145,13 +145,13 @@ object Statement {
 
         canvas.text("قيد", W - PAD, 104f, strong)
         canvas.text("دفتر ديون المحل", W - PAD, 148f, small)
-        canvas.text("كشف حساب", PAD, 104f, ink)
-        canvas.text(QDate.format(today), PAD, 146f, faint)
+        canvas.text("كشف حساب", PAD, 104f, ink, Paint.Align.LEFT)
+        canvas.text(QDate.format(today), PAD, 146f, faint, Paint.Align.LEFT)
 
         canvas.text(customer.name, W - PAD, 232f, paint(bold, 44f, INK))
         if (customer.phone.isNotBlank()) canvas.text(customer.phone, W - PAD, 274f, faint)
         if (customer.promiseDate.isNotBlank()) {
-            canvas.text("الوعد: " + QDate.format(customer.promiseDate), PAD, 232f, faint)
+            canvas.text("الوعد: " + QDate.format(customer.promiseDate), PAD, 232f, faint, Paint.Align.LEFT)
         }
 
         var y = 320f
@@ -178,7 +178,7 @@ object Statement {
     ): Float {
         var y = top
         canvas.text(currency.titleAr, W - PAD, y, paint(bold, 34f, INK))
-        canvas.text(currency.tag, PAD, y, paint(regular, 26f, FAINT))
+        canvas.text(currency.tag, PAD, y, paint(regular, 26f, FAINT), Paint.Align.LEFT)
         y += 26f
 
         // The column heads, right to left: the date at the right edge, the balance at the left.
@@ -262,12 +262,18 @@ object Statement {
         textAlign = Paint.Align.RIGHT
     }
 
-    /** Right edge for Arabic, left edge for the amount on the other side of the row. */
-    private fun Canvas.text(text: String, x: Float, y: Float, paint: Paint) {
-        val align = paint.textAlign
-        paint.textAlign = if (x > W / 2f) Paint.Align.RIGHT else Paint.Align.LEFT
-        drawText(text, x, y, paint)
+    /** A cell is written from its column's right edge; only the page-edge marks are left-aligned. */
+    private fun Canvas.text(
+        text: String,
+        x: Float,
+        y: Float,
+        paint: Paint,
+        align: Paint.Align = Paint.Align.RIGHT
+    ) {
+        val before = paint.textAlign
         paint.textAlign = align
+        drawText(text, x, y, paint)
+        paint.textAlign = before
     }
 
     private fun font(context: Context, id: Int, style: Int): Typeface =
