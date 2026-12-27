@@ -91,7 +91,8 @@ class FeaturesTest {
 
         // A message, not a table: no pipes, no placeholders, no column heads.
         assertFalse(text.contains("|"))
-        assertFalse(text.contains("—"))
+        // The only dashes are the two in the title and the closing line, never a placeholder.
+        assertEquals("no placeholder dashes", 2, Regex("—").findAll(text).count())
         assertFalse(text.contains("التاريخ"))
 
         // The two title lines, then the account and the day.
