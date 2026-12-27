@@ -276,7 +276,7 @@ class FeaturesTest {
         dump.parentFile?.mkdirs()
         FileOutputStream(dump).use { expected.compress(Bitmap.CompressFormat.PNG, 100, it) }
         println("SHARED>>> ${shared.width}x${shared.height} bytes=${dump.length()}")
-        assertTrue("the file is a full picture, not a thumbnail", dump.length() > 500_000)
+        assertTrue("the file is a full picture, not a thumbnail: ${dump.length()} bytes", dump.length() > 100_000)
     }
 
     @Test

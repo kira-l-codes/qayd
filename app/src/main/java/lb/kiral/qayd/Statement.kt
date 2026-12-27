@@ -218,7 +218,8 @@ object Statement {
         Gaps(20f, 96f, 196f, 146f, 88f, 160f),
         Gaps(14f, 88f, 180f, 132f, 80f, 150f),
         Gaps(10f, 80f, 166f, 118f, 72f, 142f),
-        Gaps(8f, 74f, 152f, 104f, 64f, 134f)
+        Gaps(8f, 74f, 152f, 104f, 64f, 134f),
+        Gaps(6f, 70f, 140f, 96f, 56f, 124f)
     )
 
     /**
@@ -458,7 +459,8 @@ object Statement {
             // One word on the whole account, so the sheet answers the question before the tables do.
             val owed = usdTotal.balance != 0L || lbpTotal.balance != 0L
             val chipW = 300f
-            val chip = RectF(PAGE_W - M - chipW, y, PAGE_W - M, y + 52f)
+            val chipHeight = 52f * tight
+            val chip = RectF(PAGE_W - M - chipW, y, PAGE_W - M, y + chipHeight)
             canvas.drawRoundRect(chip, 26f, 26f, fill(if (owed) RED_BG else GREEN_BG))
             canvas.drawCircle(chip.right - 32f, chip.centerY(), 9f, fill(if (owed) RED else GREEN))
             canvas.text(
@@ -467,7 +469,7 @@ object Statement {
                 chip.centerY() + 9f,
                 paint(bold, 24f, if (owed) RED else GREEN)
             )
-            y += 52f + 26f
+            y += chipHeight + 26f * tight
         }
 
         private fun card(
@@ -502,7 +504,7 @@ object Statement {
 
         private fun section(currency: Currency, rows: List<Row>) {
             val total = totals(rows)
-            val headHeight = 56f + 46f
+            val headHeight = 56f * tight + 46f * tight
             val footHeight = gaps.totalsHeight + gaps.sectionGap + 18f
             val lines = rows.size.coerceAtLeast(1)
             val whole = headHeight + lines * ROW_H + footHeight
@@ -542,24 +544,29 @@ object Statement {
 
         /** The navy bar and the column heads, drawn again whenever a section carries on a page. */
         private fun sectionHead(currency: Currency) {
-            val bar = RectF(M, y, PAGE_W - M, y + 56f)
+            val barHeight = 56f * tight
+            val bar = RectF(M, y, PAGE_W - M, y + barHeight)
             canvas.drawRoundRect(bar, 14f, 14f, fill(NAVY))
             canvas.text(
                 if (currency == Currency.USD) "حركة الحساب بالدولار" else "حركة الحساب بالليرة",
                 bar.right - 24f,
-                bar.top + 37f,
+                bar.top + barHeight * 0.66f,
                 paint(bold, 28f, PAGE)
             )
-            canvas.text(currency.tag, bar.left + 24f, bar.top + 37f, paint(bold, 26f, PAGE), Paint.Align.LEFT)
-            y += 56f + 18f
+            canvas.text(
+                currency.tag, bar.left + 24f, bar.top + barHeight * 0.66f,
+                paint(bold, 26f, PAGE), Paint.Align.LEFT
+            )
+            y += barHeight + 18f * tight
 
             // The column heads, right to left: what happened, what kind, how much, and what is left.
+            val headRow = 38f * tight
             val head = paint(bold, 22f, MUTED)
-            canvas.text("البيان", COL_DETAILS, y + 24f, head)
-            canvas.text("النوع", COL_KIND, y + 24f, head)
-            canvas.text("المبلغ", COL_AMOUNT, y + 24f, head)
-            canvas.text("الرصيد بعد الحركة", COL_BALANCE, y + 24f, head)
-            y += 38f
+            canvas.text("البيان", COL_DETAILS, y + headRow * 0.63f, head)
+            canvas.text("النوع", COL_KIND, y + headRow * 0.63f, head)
+            canvas.text("المبلغ", COL_AMOUNT, y + headRow * 0.63f, head)
+            canvas.text("الرصيد بعد الحركة", COL_BALANCE, y + headRow * 0.63f, head)
+            y += headRow
             canvas.drawRect(RectF(M, y, PAGE_W - M, y + 2f), fill(BORDER))
             y += 4f
         }
@@ -608,6 +615,9 @@ object Statement {
         // ---- drawing helpers
 
         private val ROW_H: Float get() = gaps.rowHeight
+
+        /** 1 at the roomy spacing, smaller as the ladder tightens the page. */
+        private val tight: Float get() = gaps.rowHeight / 104f
         private val COL_DETAILS = PAGE_W - M - 16f
         private val COL_KIND = COL_DETAILS - 430f
         private val COL_AMOUNT = COL_KIND - 250f
