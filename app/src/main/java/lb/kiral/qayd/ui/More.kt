@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -209,7 +210,7 @@ private fun RowScope.StatementAction(
     Surface(
         modifier = Modifier
             .weight(1f)
-            .height(54.dp)
+            .heightIn(min = 54.dp)
             .clip(CircleShape)
             .clickable(onClick = ticked(onClick))
             .testTag(tag),

@@ -599,7 +599,8 @@ class ScreenTest {
 
     /** Every action keeps its label on one line: a wrapped label shows up as a taller node. */
     private fun assertActionsAreOneLine(fontScale: Float) {
-        val limit = 15f * 1.6f * fontScale + 3f
+        // One line is about 28dp at the normal font; two would be twice that.
+        val limit = 34f * fontScale + 4f
         val seen = StringBuilder()
         for (tag in listOf("share-image", "share-pdf", "share-text", "save-phone")) {
             compose.onNodeWithTag(tag).assertExists()
