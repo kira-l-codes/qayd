@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import lb.kiral.qayd.data.Store
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -251,19 +252,19 @@ class FeaturesTest {
             ApplicationProvider.getApplicationContext<android.app.Application>()
         )
         val started = application.nextStartedActivity
-        assertTrue("a share was started", started != null)
+        assertNotNull("a share was started", started)
         // WhatsApp may not be installed in the test, in which case a chooser carries the send.
-        val send = if (started.action == Intent.ACTION_CHOOSER) {
+        val send = if (started!!.action == Intent.ACTION_CHOOSER) {
             started.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
         } else {
             started
         }
-        assertTrue("the share carries a send", send != null)
-        assertEquals("the picture goes as a png", "image/png", send.type)
+        assertNotNull("the share carries a send", send)
+        assertEquals("the picture goes as a png", "image/png", send!!.type)
         val uri = send.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)
-        assertTrue("the share carries a file", uri != null)
+        assertNotNull("the share carries a file", uri)
 
-        val shared = android.graphics.BitmapFactory.decodeStream(context.contentResolver.openInputStream(uri))
+        val shared = android.graphics.BitmapFactory.decodeStream(context.contentResolver.openInputStream(uri!!))
         assertTrue("the shared picture is printed at 200 dpi", shared.width >= 1654)
         assertEquals(2339, shared.height)
         // Nothing on the way out shrank it: what is handed over is what was rendered.
