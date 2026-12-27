@@ -210,7 +210,7 @@ private fun RowScope.StatementAction(
     Surface(
         modifier = Modifier
             .weight(1f)
-            .heightIn(min = 54.dp)
+            .height(56.dp)
             .clip(CircleShape)
             .clickable(onClick = ticked(onClick))
             .testTag(tag),
