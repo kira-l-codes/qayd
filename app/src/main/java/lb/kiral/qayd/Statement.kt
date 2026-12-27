@@ -348,16 +348,53 @@ object Statement {
 
         private fun section(currency: Currency, rows: List<Row>) {
             val total = totals(rows)
-            // A section needs room for its head and one whole row; the rest flows, and the rows
-            // themselves are only ever drawn where they fit whole.
-            ensure(56f + 46f + ROW_H + 30f)
+            val headHeight = 56f + 46f
+            val footHeight = 168f + 26f + 18f
+            val lines = rows.size.coerceAtLeast(1)
+            val whole = headHeight + lines * ROW_H + footHeight
+            // Room a section has when it starts at the top of a fresh page.
+            val roomOnAFreshPage = PAGE_H - FOOT - (M + 60f)
+            if (whole <= roomOnAFreshPage) {
+                // A section that fits on a page is never split: it moves whole, head included.
+                ensure(whole)
+            } else {
+                // A section longer than a page has to split; it only needs a head, one whole row
+                // and room to start.
+                ensure(headHeight + ROW_H)
+            }
+            sectionHead(currency)
+
+            if (rows.isEmpty()) {
+                canvas.text("لا حركات في هذه العملة", COL_DETAILS, y + 48f, paint(regular, 26f, FAINT))
+                y += 84f
+            } else {
+                for ((index, row) in rows.withIndex()) {
+                    // The last row keeps the section's totals under it, so a page never ends with
+                    // a row stranded from the figures that belong to it.
+                    val last = index == rows.size - 1
+                    val page = pageNumber
+                    ensure(ROW_H + 4f + if (last) 200f else 0f)
+                    // A long section that turned the page says again what the columns are.
+                    if (pageNumber != page) sectionHead(currency)
+                    movement(row, currency)
+                    y += ROW_H
+                    canvas.drawRect(RectF(M, y, PAGE_W - M, y + 1f), fill(BORDER))
+                }
+            }
+            y += 18f
+            totalsBlock(total, currency)
+            y += 26f
+        }
+
+        /** The navy bar and the column heads, drawn again whenever a section carries on a page. */
+        private fun sectionHead(currency: Currency) {
             val bar = RectF(M, y, PAGE_W - M, y + 56f)
             canvas.drawRoundRect(bar, 14f, 14f, fill(NAVY))
             canvas.text(
                 if (currency == Currency.USD) "حركة الحساب بالدولار" else "حركة الحساب بالليرة",
                 bar.right - 24f,
                 bar.top + 37f,
-                paint(bold, 28f, PAGE).apply { color = PAGE }
+                paint(bold, 28f, PAGE)
             )
             canvas.text(currency.tag, bar.left + 24f, bar.top + 37f, paint(bold, 26f, PAGE), Paint.Align.LEFT)
             y += 56f + 18f
@@ -371,24 +408,6 @@ object Statement {
             y += 38f
             canvas.drawRect(RectF(M, y, PAGE_W - M, y + 2f), fill(BORDER))
             y += 4f
-
-            if (rows.isEmpty()) {
-                canvas.text("لا حركات في هذه العملة", COL_DETAILS, y + 48f, paint(regular, 26f, FAINT))
-                y += 84f
-            } else {
-                for ((index, row) in rows.withIndex()) {
-                    // The last row keeps the section's totals under it, so a page never ends with
-                    // a row stranded from the figures that belong to it.
-                    val last = index == rows.size - 1
-                    ensure(ROW_H + 4f + if (last) 200f else 0f)
-                    movement(row, currency)
-                    y += ROW_H
-                    canvas.drawRect(RectF(M, y, PAGE_W - M, y + 1f), fill(BORDER))
-                }
-            }
-            y += 18f
-            totalsBlock(total, currency)
-            y += 26f
         }
 
         private fun movement(row: Row, currency: Currency) {
