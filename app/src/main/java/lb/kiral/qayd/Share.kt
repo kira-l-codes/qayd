@@ -22,11 +22,22 @@ object Share {
 
     fun image(context: Context, bitmap: Bitmap, name: String) {
         val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-        val file = File(dir, name)
-        runCatching { file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        // One or two pages go as a PNG; a long statement goes as a high-quality JPEG rather than
+        // losing any of its print resolution to a byte budget.
+        val heavy = bitmap.width.toLong() * bitmap.height > 6_000_000L
+        val file = File(dir, if (heavy) name.substringBeforeLast('.') + ".jpg" else name)
+        runCatching {
+            file.outputStream().use { out ->
+                if (heavy) {
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                } else {
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+            }
+        }
         val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "image/png"
+            type = if (heavy) "image/jpeg" else "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }

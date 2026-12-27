@@ -110,8 +110,14 @@ object Statement {
 
     // ------------------------------------------------------------------ the sheet
 
+    /** The drawing is laid out in these units; the picture itself is rendered at 200 dpi. */
     private const val PAGE_W = 1240
     private const val PAGE_H = 1754
+
+    /** A4 at 200 dpi, whatever the phone's own density is: 1654 x 2339 for the whole page. */
+    private const val DPI_SCALE = 1654f / PAGE_W
+    private const val RENDER_W = 1654
+    private const val RENDER_H = 2339
     private const val M = 56f
 
     /** A4 in points, which is what a printer expects and what the PDF page is. */
@@ -173,7 +179,7 @@ object Statement {
         val pages = pages(context, customer, entries, today)
         val gap = 24
         val height = pages.sumOf { it.height } + gap * (pages.size - 1)
-        val bitmap = Bitmap.createBitmap(PAGE_W, height, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(pages.first().width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(PAGE)
         var top = 0
@@ -238,9 +244,10 @@ object Statement {
                 // Nothing is kept while measuring; the drawing is clipped to a single pixel.
                 canvas = Canvas(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888))
             } else {
-                val bitmap = Bitmap.createBitmap(PAGE_W, PAGE_H, Bitmap.Config.ARGB_8888)
+                val bitmap = Bitmap.createBitmap(RENDER_W, RENDER_H, Bitmap.Config.ARGB_8888)
                 canvas = Canvas(bitmap)
                 canvas.drawColor(PAGE)
+                canvas.scale(DPI_SCALE, DPI_SCALE)
                 pages += bitmap
             }
             y = M
@@ -251,11 +258,14 @@ object Statement {
         private fun finish() {
             if (pages.isEmpty()) return
             canvas = Canvas(pages.last())
+            canvas.scale(DPI_SCALE, DPI_SCALE)
             footer()
             if (pages.size > 1) {
                 val mark = paint(regular, 20f, FAINT).apply { textAlign = Paint.Align.LEFT }
                 pages.forEachIndexed { index, page ->
-                    Canvas(page).drawText("صفحة ${index + 1} من ${pages.size}", M, PAGE_H - gaps.footerTop + 62f, mark)
+                    val paper = Canvas(page)
+                    paper.scale(DPI_SCALE, DPI_SCALE)
+                    paper.drawText("صفحة ${index + 1} من ${pages.size}", M, PAGE_H - gaps.footerTop + 62f, mark)
                 }
             }
         }

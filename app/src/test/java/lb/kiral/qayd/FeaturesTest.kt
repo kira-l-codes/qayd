@@ -155,6 +155,23 @@ class FeaturesTest {
     }
 
     @Test
+    fun thePictureIsPrintedAtTwoHundredDotsPerInchWhateverThePhoneIs() {
+        val base: Context = ApplicationProvider.getApplicationContext()
+        val (who, lines) = nasser()
+        val plain = Statement.pages(base, who, lines, today)
+        assertEquals("one page at 200 dpi is 1654 wide", 1654, plain.first().width)
+        assertEquals("and 2339 tall", 2339, plain.first().height)
+
+        // The same statement drawn on a phone of another density must be the same picture.
+        val config = android.content.res.Configuration(base.resources.configuration)
+        config.densityDpi = 480
+        val dense = base.createConfigurationContext(config)
+        val onDense = Statement.pages(dense, who, lines, today)
+        assertEquals(plain.first().width, onDense.first().width)
+        assertEquals(plain.first().height, onDense.first().height)
+    }
+
+    @Test
     fun hisOwnCustomerComesOutAsOnePageWithTheFooterOnce() {
         val context: Context = ApplicationProvider.getApplicationContext()
         val (who, lines) = nasser()
