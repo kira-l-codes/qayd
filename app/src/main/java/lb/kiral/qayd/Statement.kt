@@ -122,16 +122,16 @@ object Statement {
                 if (rows.isEmpty()) continue
                 val debts = movements(customer.id, entries, currency).filter { it.kind == EntryKind.DEBT }
                 val payments = movements(customer.id, entries, currency).filter { it.kind == EntryKind.PAYMENT }
-                val name = if (currency == Currency.USD) "الدولار" else "الليرة"
+                val plain = if (currency == Currency.USD) "دولار" else "ليرة"
                 val mark = if (currency == Currency.USD) "$" else " ل.ل"
                 if (debts.isNotEmpty()) {
                     lines += ""
-                    lines += "*تفاصيل الديون بال$name*"
+                    lines += "*تفاصيل الديون بال$plain*"
                     lines += bullets(debts, currency, mark)
                 }
                 if (payments.isNotEmpty()) {
                     lines += ""
-                    lines += "*الدفعات المستلمة بال$name*"
+                    lines += "*الدفعات المستلمة بال$plain*"
                     lines += bullets(payments, currency, mark)
                 }
             }
