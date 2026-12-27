@@ -33,8 +33,8 @@ object Save {
             resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
         }.getOrNull() ?: return null
         val wrote = runCatching {
-            resolver.openOutputStream(uri)?.use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
-        }.getOrNull() ?: false
+            resolver.openOutputStream(uri)?.use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) } == true
+        }.getOrDefault(false)
         if (!wrote) {
             runCatching { resolver.delete(uri, null, null) }
             return null
@@ -61,8 +61,8 @@ object Save {
             resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
         }.getOrNull() ?: return null
         val wrote = runCatching {
-            resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
-        }.getOrNull() ?: false
+            resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } } != null
+        }.getOrDefault(false)
         if (!wrote) {
             runCatching { resolver.delete(uri, null, null) }
             return null
