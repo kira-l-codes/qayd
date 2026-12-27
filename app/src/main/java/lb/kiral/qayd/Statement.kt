@@ -6,8 +6,11 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Rect
 import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
 import androidx.core.content.res.ResourcesCompat
+import java.io.File
 
 /**
  * The account a customer is shown when there is an argument: two tables, one for dollars and one for
@@ -106,144 +109,402 @@ object Statement {
 
     // ------------------------------------------------------------------ the sheet
 
-    private const val W = 1080
-    private const val PAD = 64f
-    private const val HEADER = 48f
-    private const val LINE = 60f
-    private const val TOTAL = 70f
+    private const val PAGE_W = 1240
+    private const val PAGE_H = 1754
+    private const val M = 56f
+    private const val FOOT = 96f
 
-    private const val COL_DATE = 150f
-    private const val COL_DETAILS = 300f
-    private const val COL_DEBT = 160f
-    private const val COL_PAY = 160f
-    private const val COL_BALANCE = 182f
+    /** A4 in points, which is what a printer expects and what the PDF page is. */
+    private const val A4_W = 595
+    private const val A4_H = 842
 
-    private const val INK = 0xFF101A16.toInt()
-    private const val MUTED = 0xFF5A6B65.toInt()
-    private const val FAINT = 0xFF8B9A94.toInt()
-    private const val MINT = 0xFF0FA96F.toInt()
-    private const val CLAY = 0xFFA85C43.toInt()
-    private const val HAIR = 0xFFDDE4E0.toInt()
+    private const val NAVY = 0xFF16233A.toInt()
+    private const val RED = 0xFFC0392B.toInt()
+    private const val RED_BG = 0xFFFDEDEC.toInt()
+    private const val RED_LINE = 0xFFF5C6C2.toInt()
+    private const val GREEN = 0xFF1E8449.toInt()
+    private const val GREEN_BG = 0xFFEAF7F0.toInt()
+    private const val SLATE = 0xFFF2F6FB.toInt()
+    private const val BORDER = 0xFFE3E9F0.toInt()
+    private const val INK = 0xFF1B2733.toInt()
+    private const val MUTED = 0xFF5D6B7A.toInt()
+    private const val FAINT = 0xFF8D9AA8.toInt()
     private const val PAGE = 0xFFFFFFFF.toInt()
-    private const val BAND = 0xFFF4F7F5.toInt()
 
-    /** The whole statement as one white sheet, sized to its two tables. */
+    /** The whole statement, one A4-shaped page at a time, in the order it is read. */
+    fun pages(context: Context, customer: Customer, entries: List<Entry>, today: String): List<Bitmap> =
+        Sheet(context, customer, entries, today).render()
+
+    /** Every page stacked into one tall picture, which is what WhatsApp gets. */
     fun image(context: Context, customer: Customer, entries: List<Entry>, today: String): Bitmap {
-        val regular = font(context, R.font.cairo, Typeface.NORMAL)
-        val bold = font(context, R.font.cairo_bold, Typeface.BOLD)
-        val usd = rows(customer.id, entries, Currency.USD)
-        val lbp = rows(customer.id, entries, Currency.LBP)
-
-        val height = (300f + tableHeight(usd) + 50f + tableHeight(lbp) + 120f).toInt()
-        val bitmap = Bitmap.createBitmap(W, height, Bitmap.Config.ARGB_8888)
+        val pages = pages(context, customer, entries, today)
+        val gap = 24
+        val height = pages.sumOf { it.height } + gap * (pages.size - 1)
+        val bitmap = Bitmap.createBitmap(PAGE_W, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(PAGE)
-
-        val ink = paint(regular, 32f, INK)
-        val small = paint(regular, 26f, MUTED)
-        val faint = paint(regular, 24f, FAINT)
-        val strong = paint(bold, 52f, INK)
-
-        canvas.text("قيد", W - PAD, 104f, strong)
-        canvas.text("دفتر ديون المحل", W - PAD, 148f, small)
-        canvas.text("كشف حساب", PAD, 104f, ink, Paint.Align.LEFT)
-        canvas.text(QDate.format(today), PAD, 146f, faint, Paint.Align.LEFT)
-
-        canvas.text(customer.name, W - PAD, 232f, paint(bold, 44f, INK))
-        if (customer.phone.isNotBlank()) canvas.text(customer.phone, W - PAD, 274f, faint)
-        if (customer.promiseDate.isNotBlank()) {
-            canvas.text("الوعد: " + QDate.format(customer.promiseDate), PAD, 232f, faint, Paint.Align.LEFT)
+        var top = 0
+        for (page in pages) {
+            canvas.drawBitmap(page, 0f, top.toFloat(), null)
+            top += page.height + gap
         }
-
-        var y = 320f
-        y = table(canvas, regular, bold, Currency.USD, usd, y)
-        y += 50f
-        table(canvas, regular, bold, Currency.LBP, lbp, y)
-
-        val footer = paint(regular, 24f, FAINT).apply { textAlign = Paint.Align.CENTER }
-        canvas.drawText("صدر من تطبيق قيد", W / 2f, height - 50f, footer)
         return bitmap
     }
 
-    private fun tableHeight(rows: List<Row>): Float =
-        46f + HEADER + rows.size.coerceAtLeast(1) * LINE + TOTAL + 30f
+    /**
+     * The same pages as a real PDF: one A4 page each, drawn from the sheet itself, so the Arabic is
+     * shaped by the same renderer that drew the picture and a printed page cannot differ from it.
+     * Rows are never split, because a row is only ever drawn where it fits whole.
+     */
+    fun pdf(context: Context, customer: Customer, entries: List<Entry>, today: String, file: File): File {
+        val document = PdfDocument()
+        pages(context, customer, entries, today).forEachIndexed { index, page ->
+            val info = PdfDocument.PageInfo.Builder(A4_W, A4_H, index + 1).create()
+            val target = document.startPage(info)
+            target.canvas.drawBitmap(page, null, Rect(0, 0, A4_W, A4_H), Paint(Paint.FILTER_BITMAP_FLAG))
+            document.finishPage(target)
+        }
+        file.outputStream().use { document.writeTo(it) }
+        document.close()
+        return file
+    }
 
-    /** One currency as a ruled table: heading, column heads, the lines, then the totals. */
-    private fun table(
-        canvas: Canvas,
-        regular: Typeface,
-        bold: Typeface,
-        currency: Currency,
-        rows: List<Row>,
-        top: Float
-    ): Float {
-        var y = top
-        canvas.text(currency.titleAr, W - PAD, y, paint(bold, 34f, INK))
-        canvas.text(currency.tag, PAD, y, paint(regular, 26f, FAINT), Paint.Align.LEFT)
-        y += 26f
+    private class Sheet(
+        private val context: Context,
+        private val customer: Customer,
+        private val entries: List<Entry>,
+        private val today: String
+    ) {
+        private val regular = font(context, R.font.cairo, Typeface.NORMAL)
+        private val bold = font(context, R.font.cairo_bold, Typeface.BOLD)
+        private val pages = ArrayList<Bitmap>()
+        private var canvas = Canvas()
+        private var y = 0f
+        private var pageNumber = 0
 
-        // The column heads, right to left: the date at the right edge, the balance at the left.
-        val head = paint(bold, 24f, MUTED)
-        canvas.text("التاريخ", W - PAD, y + 30f, head)
-        canvas.text("التفاصيل", W - PAD - COL_DATE, y + 30f, head)
-        canvas.text("دين", W - PAD - COL_DATE - COL_DETAILS, y + 30f, head)
-        canvas.text("دفعة", W - PAD - COL_DATE - COL_DETAILS - COL_DEBT, y + 30f, head)
-        canvas.text("الرصيد", PAD + COL_BALANCE, y + 30f, head)
-        y += HEADER
-        canvas.drawRect(PAD, y, W - PAD, y + 2f, paint(regular, 1f, INK).apply { style = Paint.Style.FILL })
-        y += 6f
+        fun render(): List<Bitmap> {
+            val usd = rows(customer.id, entries, Currency.USD)
+            val lbp = rows(customer.id, entries, Currency.LBP)
+            newPage(continued = false)
+            summary(usd, lbp)
+            section(Currency.USD, usd)
+            section(Currency.LBP, lbp)
+            closePage()
+            return pages
+        }
 
-        val cell = paint(regular, 26f, INK)
-        val number = paint(bold, 26f, INK)
-        val dash = paint(regular, 26f, FAINT)
-        val detailsPaint = paint(regular, 26f, INK)
+        // ---- pages
 
-        if (rows.isEmpty()) {
-            canvas.text("لا حركات", W - PAD - COL_DATE, y + 36f, dash)
-            y += LINE
-            canvas.drawRect(PAD, y, W - PAD, y + 1f, paint(regular, 1f, HAIR).apply { style = Paint.Style.FILL })
-        } else {
-            for (row in rows) {
-                canvas.text(row.date, W - PAD, y + 36f, cell)
-                canvas.text(
-                    fit(row.details, detailsPaint, COL_DETAILS - 12f),
-                    W - PAD - COL_DATE,
-                    y + 36f,
-                    detailsPaint
-                )
-                canvas.text(
-                    if (row.debt == 0L) "—" else Money.format(row.debt, currency),
-                    W - PAD - COL_DATE - COL_DETAILS,
-                    y + 36f,
-                    if (row.debt == 0L) dash else paint(bold, 26f, CLAY)
-                )
-                canvas.text(
-                    if (row.payment == 0L) "—" else Money.format(row.payment, currency),
-                    W - PAD - COL_DATE - COL_DETAILS - COL_DEBT,
-                    y + 36f,
-                    if (row.payment == 0L) dash else paint(bold, 26f, MINT)
-                )
-                canvas.text(
-                    Money.format(row.balance, currency),
-                    PAD + COL_BALANCE,
-                    y + 36f,
-                    number
-                )
-                y += LINE
-                canvas.drawRect(PAD, y, W - PAD, y + 1f, paint(regular, 1f, HAIR).apply { style = Paint.Style.FILL })
+        private fun newPage(continued: Boolean) {
+            closePage()
+            pageNumber++
+            val bitmap = Bitmap.createBitmap(PAGE_W, PAGE_H, Bitmap.Config.ARGB_8888)
+            canvas = Canvas(bitmap)
+            canvas.drawColor(PAGE)
+            pages += bitmap
+            y = M
+            if (continued) continuationHeader() else header()
+        }
+
+        private fun closePage() {
+            if (pages.isEmpty()) return
+            footer()
+        }
+
+        /** A row or a block only starts where it fits whole; otherwise the sheet turns the page. */
+        private fun ensure(needed: Float) {
+            if (y + needed > PAGE_H - FOOT) newPage(continued = true)
+        }
+
+        private fun header() {
+            // The mark: a navy page with a fold, the same shape as the one on his card.
+            val mark = RectF(PAGE_W - M - 92f, M, PAGE_W - M, M + 92f)
+            canvas.drawRoundRect(mark, 22f, 22f, fill(NAVY))
+            canvas.drawRoundRect(
+                RectF(mark.left + 26f, mark.top + 20f, mark.right - 26f, mark.bottom - 20f),
+                6f, 6f, fill(PAGE)
+            )
+            canvas.drawRect(
+                RectF(mark.left + 34f, mark.top + 32f, mark.right - 34f, mark.top + 40f),
+                0f, 0f, fill(NAVY)
+            )
+            canvas.drawRect(
+                RectF(mark.left + 34f, mark.top + 50f, mark.right - 44f, mark.top + 58f),
+                0f, 0f, fill(NAVY)
+            )
+
+            canvas.text("كشف حساب", PAGE_W - M - 112f, M + 48f, paint(bold, 50f, NAVY))
+            canvas.text("Account Statement", PAGE_W - M - 112f, M + 86f, paint(regular, 24f, MUTED))
+
+            // The chip on the other side of the head.
+            val chip = RectF(M, M + 6f, M + 216f, M + 58f)
+            canvas.drawRoundRect(chip, 26f, 26f, fill(SLATE))
+            canvas.drawCircle(chip.left + 34f, chip.centerY(), 13f, fill(GREEN))
+            canvas.drawCircle(chip.left + 34f, chip.centerY(), 13f, stroke(GREEN, 2f))
+            canvas.drawLine(chip.left + 28f, chip.centerY(), chip.left + 32f, chip.centerY() + 5f, line(GREEN, 3f))
+            canvas.drawLine(chip.left + 32f, chip.centerY() + 5f, chip.left + 40f, chip.centerY() - 5f, line(GREEN, 3f))
+            canvas.text("كشف رسمي", chip.right - 18f, chip.centerY() + 9f, paint(bold, 24f, NAVY))
+
+            val line = M + 132f
+            canvas.drawRect(RectF(M, line, PAGE_W - M, line + 2f), fill(BORDER))
+
+            // Who the sheet is for, and when it was drawn.
+            canvas.text(customer.name, PAGE_W - M, line + 74f, paint(bold, 46f, NAVY))
+            val parts = ArrayList<String>()
+            if (customer.accountNo > 0) parts += "رقم الحساب: ${customer.accountNo}"
+            if (customer.phone.isNotBlank()) parts += customer.phone
+            if (parts.isNotEmpty()) {
+                canvas.text(parts.joinToString("  ·  "), PAGE_W - M, line + 112f, paint(regular, 24f, MUTED))
+            }
+            canvas.text(QDate.format(today), M, line + 74f, paint(bold, 28f, NAVY), Paint.Align.LEFT)
+            canvas.text("تاريخ الإصدار", M, line + 112f, paint(regular, 22f, FAINT), Paint.Align.LEFT)
+            y = line + 156f
+        }
+
+        private fun continuationHeader() {
+            canvas.text(customer.name, PAGE_W - M, M + 34f, paint(bold, 34f, NAVY))
+            canvas.text("كشف حساب — تابع", PAGE_W - M, M + 72f, paint(regular, 22f, MUTED))
+            if (customer.accountNo > 0) {
+                canvas.text("رقم الحساب: ${customer.accountNo}", M, M + 34f, paint(regular, 22f, MUTED), Paint.Align.LEFT)
+            }
+            val line = M + 96f
+            canvas.drawRect(RectF(M, line, PAGE_W - M, line + 2f), fill(BORDER))
+            y = line + 32f
+        }
+
+        private fun footer() {
+            val top = PAGE_H - FOOT
+            canvas.drawRect(RectF(M, top - 18f, PAGE_W - M, top - 16f), fill(BORDER))
+            canvas.text(
+                "تم إصدار هذا الكشف بواسطة تطبيق قيد",
+                PAGE_W / 2f,
+                top + 26f,
+                paint(regular, 22f, FAINT).apply { textAlign = Paint.Align.CENTER }
+            )
+            canvas.text(
+                "شكرًا لثقتكم بنا",
+                PAGE_W / 2f,
+                top + 60f,
+                paint(bold, 24f, NAVY).apply { textAlign = Paint.Align.CENTER }
+            )
+        }
+
+        // ---- what he owes, in each currency, kept apart
+
+        private fun summary(usd: List<Row>, lbp: List<Row>) {
+            val usdTotal = totals(usd)
+            val lbpTotal = totals(lbp)
+            val cardW = (PAGE_W - 2 * M - 24f) / 2f
+            val cardH = 210f
+            card(
+                left = PAGE_W - M - cardW,
+                top = y,
+                width = cardW,
+                height = cardH,
+                title = "إجمالي الدين المتبقي بالدولار",
+                value = usdTotal.balance,
+                currency = Currency.USD
+            )
+            card(
+                left = M,
+                top = y,
+                width = cardW,
+                height = cardH,
+                title = "إجمالي الدين المتبقي بالليرة",
+                value = lbpTotal.balance,
+                currency = Currency.LBP
+            )
+            y += cardH + 22f
+
+            // One word on the whole account, so the sheet answers the question before the tables do.
+            val owed = usdTotal.balance != 0L || lbpTotal.balance != 0L
+            val chipW = 300f
+            val chip = RectF(PAGE_W - M - chipW, y, PAGE_W - M, y + 52f)
+            canvas.drawRoundRect(chip, 26f, 26f, fill(if (owed) RED_BG else GREEN_BG))
+            canvas.drawCircle(chip.right - 32f, chip.centerY(), 9f, fill(if (owed) RED else GREEN))
+            canvas.text(
+                if (owed) "يوجد مبلغ مستحق" else "مسدد بالكامل",
+                chip.right - 52f,
+                chip.centerY() + 9f,
+                paint(bold, 24f, if (owed) RED else GREEN)
+            )
+            y += 52f + 26f
+        }
+
+        private fun card(
+            left: Float,
+            top: Float,
+            width: Float,
+            height: Float,
+            title: String,
+            value: Long,
+            currency: Currency
+        ) {
+            val settled = value == 0L
+            val body = RectF(left, top, left + width, top + height)
+            canvas.drawRoundRect(body, 22f, 22f, fill(if (settled) GREEN_BG else RED_BG))
+            canvas.drawRoundRect(body, 22f, 22f, stroke(if (settled) GREEN else RED_LINE, 2f))
+            canvas.text(
+                title,
+                body.right - 22f,
+                body.top + 42f,
+                paint(bold, 24f, if (settled) GREEN else NAVY)
+            )
+            if (settled) {
+                canvas.text("مسدد بالكامل", body.right - 22f, body.top + 118f, paint(bold, 44f, GREEN))
+                canvas.text("لا مبلغ متبقٍ في هذه العملة", body.right - 22f, body.top + 160f, paint(regular, 22f, MUTED))
+            } else {
+                canvas.money(value, currency, body.right - 22f, body.top + 122f, paint(bold, 52f, RED), RED)
+                canvas.text("المبلغ المطلوب تسديده", body.right - 22f, body.top + 164f, paint(regular, 22f, MUTED))
             }
         }
 
-        // The foot of the table: what came in, what went out, and what is left.
-        val totals = totals(rows)
-        val foot = RectF(PAD - 14f, y + 8f, W - PAD + 14f, y + 8f + TOTAL - 12f)
-        canvas.drawRoundRect(foot, 18f, 18f, paint(regular, 1f, BAND).apply { style = Paint.Style.FILL })
-        val footBold = paint(bold, 28f, INK)
-        canvas.text("الإجمالي", W - PAD, y + 46f, footBold)
-        canvas.text(Money.format(totals.debt, currency), W - PAD - COL_DATE - COL_DETAILS, y + 46f, paint(bold, 28f, CLAY))
-        canvas.text(Money.format(totals.payment, currency), W - PAD - COL_DATE - COL_DETAILS - COL_DEBT, y + 46f, paint(bold, 28f, MINT))
-        canvas.text(Money.format(totals.balance, currency), PAD + COL_BALANCE, y + 46f, paint(bold, 30f, if (totals.balance < 0) CLAY else MINT))
-        return y + TOTAL
+        // ---- the movements, one currency at a time
+
+        private fun section(currency: Currency, rows: List<Row>) {
+            val total = totals(rows)
+            // A section starts on a page with room for its head, a few rows and its own foot.
+            ensure(56f + 46f + 108f * 2 + 190f)
+            val bar = RectF(M, y, PAGE_W - M, y + 56f)
+            canvas.drawRoundRect(bar, 14f, 14f, fill(NAVY))
+            canvas.text(
+                if (currency == Currency.USD) "حركة الحساب بالدولار" else "حركة الحساب بالليرة",
+                bar.right - 24f,
+                bar.top + 37f,
+                paint(bold, 28f, PAGE).apply { color = PAGE }
+            )
+            canvas.text(currency.tag, bar.left + 24f, bar.top + 37f, paint(bold, 26f, PAGE), Paint.Align.LEFT)
+            y += 56f + 18f
+
+            // The column heads, right to left: what happened, what kind, how much, and what is left.
+            val head = paint(bold, 22f, MUTED)
+            canvas.text("البيان", COL_DETAILS, y + 24f, head)
+            canvas.text("النوع", COL_KIND, y + 24f, head)
+            canvas.text("المبلغ", COL_AMOUNT, y + 24f, head)
+            canvas.text("الرصيد بعد الحركة", COL_BALANCE, y + 24f, head)
+            y += 38f
+            canvas.drawRect(RectF(M, y, PAGE_W - M, y + 2f), fill(BORDER))
+            y += 4f
+
+            if (rows.isEmpty()) {
+                canvas.text("لا حركات في هذه العملة", COL_DETAILS, y + 48f, paint(regular, 26f, FAINT))
+                y += 84f
+            } else {
+                for (row in rows) {
+                    ensure(ROW_H + 4f)
+                    movement(row, currency)
+                    y += ROW_H
+                    canvas.drawRect(RectF(M, y, PAGE_W - M, y + 1f), fill(BORDER))
+                }
+            }
+            y += 18f
+            totalsBlock(total, currency)
+            y += 26f
+        }
+
+        private fun movement(row: Row, currency: Currency) {
+            val baseline = y + 40f
+            canvas.text(fit(row.details, paint(regular, 26f, NAVY), COL_DETAILS - COL_KIND - 20f), COL_DETAILS, baseline, paint(bold, 26f, NAVY))
+            canvas.text(row.date, COL_DETAILS, baseline + 34f, paint(regular, 22f, FAINT))
+
+            val debt = row.debt != 0L
+            val kind = if (debt) "دين مضاف" else "دفعة مستلمة"
+            val colour = if (debt) RED else GREEN
+            val chip = RectF(COL_KIND - 168f, y + 14f, COL_KIND, y + 52f)
+            canvas.drawRoundRect(chip, 19f, 19f, fill(if (debt) RED_BG else GREEN_BG))
+            canvas.text(kind, chip.right - 14f, chip.centerY() + 8f, paint(bold, 21f, colour))
+
+            val amount = if (debt) row.debt else row.payment
+            canvas.money(amount, currency, COL_AMOUNT, baseline + 8f, paint(bold, 28f, colour), colour, sign = true)
+            canvas.money(row.balance, currency, COL_BALANCE, baseline + 8f, paint(bold, 26f, NAVY), NAVY)
+        }
+
+        private fun totalsBlock(total: Totals, currency: Currency) {
+            ensure(190f)
+            val box = RectF(M, y, PAGE_W - M, y + 168f)
+            canvas.drawRoundRect(box, 18f, 18f, fill(SLATE))
+            canvas.text("إجمالي الديون", box.right - 24f, box.top + 44f, paint(regular, 24f, MUTED))
+            canvas.money(total.debt, currency, box.right - 24f - 300f, box.top + 44f, paint(bold, 26f, RED), RED)
+            canvas.text("إجمالي الدفعات", box.right - 24f, box.top + 90f, paint(regular, 24f, MUTED))
+            canvas.money(total.payment, currency, box.right - 24f - 300f, box.top + 90f, paint(bold, 26f, GREEN), GREEN)
+            canvas.text("الرصيد النهائي", box.right - 24f, box.top + 140f, paint(bold, 26f, NAVY))
+            canvas.money(
+                total.balance,
+                currency,
+                box.right - 24f - 300f,
+                box.top + 140f,
+                paint(bold, 30f, if (total.balance == 0L) GREEN else NAVY),
+                if (total.balance == 0L) GREEN else NAVY
+            )
+            y += 168f
+        }
+
+        // ---- drawing helpers
+
+        private val ROW_H = 104f
+        private val COL_DETAILS = PAGE_W - M - 16f
+        private val COL_KIND = COL_DETAILS - 430f
+        private val COL_AMOUNT = COL_KIND - 250f
+        private val COL_BALANCE = COL_AMOUNT - 250f
+
+        /** An amount right-aligned at [right], its currency mark sitting to its left, as he writes it. */
+        private fun Canvas.money(
+            value: Long,
+            currency: Currency,
+            right: Float,
+            baseline: Float,
+            p: Paint,
+            colour: Int,
+            sign: Boolean = false
+        ) {
+            val digits = if (sign) {
+                (if (value < 0) "−" else "+") + Money.format(if (value < 0) -value else value, currency)
+            } else {
+                Money.format(value, currency)
+            }
+            p.color = colour
+            val digitsWidth = p.measureText(digits)
+            val tag = currency.tag
+            drawText(digits, right, baseline, p)
+            val before = p.textAlign
+            p.textAlign = Paint.Align.LEFT
+            drawText(tag, right - digitsWidth - 8f, baseline, p)
+            p.textAlign = before
+        }
+
+        /** A cell is written from its column's right edge; only the page-edge marks are left-aligned. */
+        private fun Canvas.text(text: String, x: Float, y: Float, paint: Paint, align: Paint.Align = Paint.Align.RIGHT) {
+            val before = paint.textAlign
+            paint.textAlign = align
+            drawText(text, x, y, paint)
+            paint.textAlign = before
+        }
+
+        private fun paint(typeface: Typeface, size: Float, colour: Int): Paint =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.typeface = typeface
+                textSize = size
+                color = colour
+                textAlign = Paint.Align.RIGHT
+            }
+
+        private fun fill(colour: Int): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = colour
+        }
+
+        private fun stroke(colour: Int, width: Float): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = colour
+            strokeWidth = width
+        }
+
+        private fun line(colour: Int, width: Float): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = colour
+            strokeWidth = width
+            strokeCap = Paint.Cap.ROUND
+        }
     }
 
     /** A detail that is too long for its column is cut with an ellipsis, never wrapped. */
@@ -254,27 +515,6 @@ object Statement {
             cut = cut.dropLast(1)
         }
         return cut + "…"
-    }
-
-    private fun paint(typeface: Typeface, size: Float, color: Int): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.typeface = typeface
-        textSize = size
-        this.color = color
-        textAlign = Paint.Align.RIGHT
-    }
-
-    /** A cell is written from its column's right edge; only the page-edge marks are left-aligned. */
-    private fun Canvas.text(
-        text: String,
-        x: Float,
-        y: Float,
-        paint: Paint,
-        align: Paint.Align = Paint.Align.RIGHT
-    ) {
-        val before = paint.textAlign
-        paint.textAlign = align
-        drawText(text, x, y, paint)
-        paint.textAlign = before
     }
 
     private fun font(context: Context, id: Int, style: Int): Typeface =
