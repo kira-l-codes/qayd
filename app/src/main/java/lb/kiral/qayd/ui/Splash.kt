@@ -57,14 +57,15 @@ fun SplashScreen(onDone: () -> Unit) {
     val lift = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
-        write.animateTo(1f, tween(durationMillis = 620, easing = FastOutSlowInEasing))
-        rule.animateTo(1f, tween(durationMillis = 180, easing = FastOutSlowInEasing))
-        credit.animateTo(1f, tween(durationMillis = 220))
-        glint.animateTo(1f, tween(durationMillis = 260))
+        // The whole word is written inside the first second; after that it simply holds.
+        write.animateTo(1f, tween(durationMillis = 950, easing = FastOutSlowInEasing))
+        rule.animateTo(1f, tween(durationMillis = 170, easing = FastOutSlowInEasing))
+        credit.animateTo(1f, tween(durationMillis = 200))
+        glint.animateTo(1f, tween(durationMillis = 240))
         // He wants the opening to sit for three to four seconds: the hold is what fills the rest.
-        delay(1_880)
-        lift.animateTo(1f, tween(durationMillis = 220))
-        fade.animateTo(0f, tween(durationMillis = 220))
+        delay(1_700)
+        lift.animateTo(1f, tween(durationMillis = 200))
+        fade.animateTo(0f, tween(durationMillis = 200))
         onDone()
     }
 
@@ -105,11 +106,16 @@ fun SplashScreen(onDone: () -> Unit) {
                     .drawWithContent {
                         // The word is written from its right edge leftwards, which is how it reads.
                         val edge = size.width * (1f - write.value)
-                        clipRect(left = edge, top = 0f, right = size.width, bottom = size.height) {
+                        if (write.value >= 1f) {
                             this@drawWithContent.drawContent()
+                        } else {
+                            // A little past the left edge, so the last letter is uncovered whole.
+                            clipRect(left = edge - 2f, top = 0f, right = size.width, bottom = size.height) {
+                                this@drawWithContent.drawContent()
+                            }
                         }
                         // The pen tip: the ink leaves it as it moves, and it lifts away at the end.
-                        if (write.value > 0.02f && write.value < 0.995f) {
+                        if (write.value > 0.02f && write.value < 0.98f) {
                             val tip = Offset(edge, size.height * 0.54f)
                             val glow = 30.dp.toPx()
                             drawCircle(

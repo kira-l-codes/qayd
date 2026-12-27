@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.2
+
+- The opening word is written whole inside the first second: the reveal ends decisively at about
+  950ms, the last letter is uncovered completely, and then the finished word holds still with the
+  mint line and «made by kira» for the rest of the opening.
+
 ## 1.4.1
 
 - The opening word «قيد» stays on one line at every font size and on narrow phones: it is set a

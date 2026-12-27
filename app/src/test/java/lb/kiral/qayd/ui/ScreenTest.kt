@@ -568,4 +568,52 @@ class ScreenTest {
         compose.onNodeWithTag("approx-total").assertDoesNotExist()
         compose.onNodeWithText("≈", substring = true).assertDoesNotExist()
     }
+
+    /** The splash drawn into a bitmap at this instant, so its pixels can be read. */
+    private fun frame(): Bitmap {
+        val view: View = compose.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        compose.runOnUiThread { view.draw(Canvas(bitmap)) }
+        return bitmap
+    }
+
+    @Test
+    fun theWordIsWholeWhenTheWritingStopsAndNothingMovesAfter() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { SplashScreen(onDone = {}) } } }
+        // The writing is done by 950ms; the line, the credit and the glint settle by about 1560ms.
+        compose.mainClock.advanceTimeBy(1_700)
+        val atRevealEnd = frame()
+        shot("39-splash-reveal-end-dark")
+        compose.mainClock.advanceTimeBy(1_400)
+        val atHold = frame()
+        shot("40-splash-hold-dark")
+
+        // The word's own bounds, in pixels, from the layout.
+        val bounds = compose.onNodeWithText("قيد").getBoundsInRoot()
+        val density = compose.activity.resources.displayMetrics.density
+        val left = (bounds.left.value * density).toInt() + 1
+        val top = (bounds.top.value * density).toInt()
+        val bottom = (bounds.bottom.value * density).toInt()
+        val background = atHold.getPixel(2, 2)
+
+        // The last letter is the leftmost one: if the clip stopped short, this edge is empty.
+        var inkAtTheEnd = false
+        for (x in left until left + 5) {
+            for (y in top until bottom) {
+                if (atHold.getPixel(x, y) != background) inkAtTheEnd = true
+            }
+        }
+        assertTrue("the last letter is drawn", inkAtTheEnd)
+
+        // The hold is a still frame: every pixel of it matches the frame the writing ended on.
+        var moved = 0
+        for (x in 0 until atRevealEnd.width step 4) {
+            for (y in 0 until atRevealEnd.height step 4) {
+                if (atRevealEnd.getPixel(x, y) != atHold.getPixel(x, y)) moved++
+            }
+        }
+        assertEquals("the hold does not move", 0, moved)
+        compose.mainClock.autoAdvance = true
+    }
 }
