@@ -600,14 +600,17 @@ class ScreenTest {
     /** Every action keeps its label on one line: a wrapped label shows up as a taller node. */
     private fun assertActionsAreOneLine(fontScale: Float) {
         val limit = 15f * 1.6f * fontScale + 3f
+        val seen = StringBuilder()
         for (tag in listOf("share-image", "share-pdf", "share-text", "save-phone")) {
             compose.onNodeWithTag(tag).assertExists()
             val label = compose.onNodeWithTag("label-$tag", useUnmergedTree = true).getBoundsInRoot()
             val tall = label.bottom.value - label.top.value
-            assertTrue(
-                "$tag label stays on one line at font scale $fontScale: ${tall}dp of $limit",
-                tall <= limit
-            )
+            val wide = label.right.value - label.left.value
+            seen.append("$tag tall=${tall}dp wide=${wide}dp limit=$limit\n")
+            val file = File("build/screenshots/34-actions-font-$fontScale.txt")
+            file.parentFile?.mkdirs()
+            file.writeText(seen.toString())
+            assertTrue("$tag label stays on one line at $fontScale:\n$seen", tall <= limit)
         }
     }
 
