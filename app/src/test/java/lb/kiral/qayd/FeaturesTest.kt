@@ -102,6 +102,12 @@ class FeaturesTest {
         assertTrue(text.contains("*الإجمالي* | — | *1,300,000* | *700,000* | *600,000*"))
     }
 
+    /** How many page objects a PDF declares, read from the file itself. */
+    private fun countPages(bytes: ByteArray): Int {
+        val text = String(bytes, Charsets.ISO_8859_1)
+        return Regex("/Type\\s*/Page[^s]").findAll(text).count()
+    }
+
     @Test
     fun theBalanceOfEachTableRunsWithItsLines() {
         val entries = listOf(
@@ -138,6 +144,22 @@ class FeaturesTest {
         val file = File("build/screenshots/21-statement-image.png")
         file.parentFile?.mkdirs()
         FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+
+        // Every page of the sheet, one picture each, so the whole document can be read in the CI
+        // artifacts the way it will be printed.
+        val pages = Statement.pages(context, customer(promise = "2026-12-10"), entries, today)
+        assertTrue("the sheet has at least one page", pages.isNotEmpty())
+        pages.forEachIndexed { index, page ->
+            val each = File("build/screenshots/21-statement-page-${index + 1}.png")
+            each.parentFile?.mkdirs()
+            FileOutputStream(each).use { page.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+
+        // The PDF is a real PDF, one page per sheet page.
+        val pdf = Statement.pdf(context, customer(promise = "2026-12-10"), entries, today, File(folder.root, "s.pdf"))
+        val bytes = pdf.readBytes()
+        assertTrue("the file starts with a PDF header", String(bytes, 0, 5) == "%PDF-")
+        assertTrue("the pdf holds every page", countPages(bytes) == pages.size)
         assertTrue("the picture is a file", file.length() > 5_000)
     }
 

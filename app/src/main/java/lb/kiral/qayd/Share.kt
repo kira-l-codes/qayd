@@ -33,6 +33,17 @@ object Share {
         launch(context, intent, "إرسال الكشف")
     }
 
+    /** The statement as a PDF, which is what prints and what a bank-style sheet is expected as. */
+    fun pdf(context: Context, file: File) {
+        val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        launch(context, intent, "إرسال الكشف")
+    }
+
     private fun launch(context: Context, intent: Intent, title: String) {
         val whatsapp = Intent(intent).setPackage("com.whatsapp")
         val direct = runCatching { whatsapp.resolveActivity(context.packageManager) != null }.getOrDefault(false)

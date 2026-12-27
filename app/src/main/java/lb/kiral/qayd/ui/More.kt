@@ -57,6 +57,7 @@ import lb.kiral.qayd.Customer
 import lb.kiral.qayd.Entry
 import lb.kiral.qayd.EntryKind
 import lb.kiral.qayd.Money
+import java.io.File
 import lb.kiral.qayd.QDate
 import lb.kiral.qayd.QaydState
 import lb.kiral.qayd.ReportPeriod
@@ -121,6 +122,17 @@ fun StatementScreen(state: QaydState, customerId: String) {
                 icon = Icons.Rounded.Share,
                 modifier = Modifier.weight(1f),
                 testTag = "share-image"
+            )
+            PillButton(
+                text = "PDF",
+                onClick = {
+                    val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+                    val file = Statement.pdf(context, customer, entries, today, File(dir, "qayd-${customer.id}.pdf"))
+                    Share.pdf(context, file)
+                },
+                filled = false,
+                modifier = Modifier.weight(1f),
+                testTag = "share-pdf"
             )
             PillButton(
                 text = "إرسال نص",
