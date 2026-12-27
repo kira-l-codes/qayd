@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.4
+
+- The word «قيد» in the opening is a picture now, not text. Text could measure narrower in the app
+  than it drew on the phone, so the container clipped the last letter; an image cannot wrap, cannot
+  be clipped by a narrow box, does not grow with the phone's font size, and scales down to fit
+  whatever screen it is on.
+- The opening is otherwise unchanged: the mint rule drawn by the pen tip, the glint, «made by kira»,
+  the hold counted from the last element, and the finished state as the state it starts in.
+
 ## 1.4.3
 
 - The opening no longer writes the word letter by letter. «قيد» is drawn whole from the very first
