@@ -29,7 +29,7 @@ object Share {
         runCatching {
             file.outputStream().use { out ->
                 if (heavy) {
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
                 } else {
                     bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
                 }

@@ -119,10 +119,7 @@ fun StatementScreen(state: QaydState, customerId: String) {
         ) {
             PillButton(
                 text = "صورة",
-                onClick = {
-                    val bitmap = Statement.image(context, customer, entries, today)
-                    Share.image(context, bitmap, "qayd-${customer.id}.png")
-                },
+                onClick = { Statement.shareImage(context, customer, entries, today) },
                 icon = Icons.Rounded.Share,
                 modifier = Modifier.weight(1f),
                 testTag = "share-image"

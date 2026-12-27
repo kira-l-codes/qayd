@@ -176,10 +176,10 @@ object Statement {
     private const val PAGE_W = 1240
     private const val PAGE_H = 1754
 
-    /** A4 at 200 dpi, whatever the phone's own density is: 1654 x 2339 for the whole page. */
-    private const val DPI_SCALE = 1654f / PAGE_W
-    private const val RENDER_W = 1654
-    private const val RENDER_H = 2339
+    /** A4 at 300 dpi, whatever the phone's own density is: 2480 x 3508 for the whole page. */
+    private const val RENDER_W = 2480
+    private const val RENDER_H = 3508
+    private const val DPI_SCALE = RENDER_W / PAGE_W
     private const val M = 56f
 
     /** A4 in points, which is what a printer expects and what the PDF page is. */
@@ -234,6 +234,16 @@ object Statement {
             }
         }
         return Sheet(context, customer, entries, today, LADDER.last(), breaks = true).render()
+    }
+
+    /**
+     * What «صورة» does: the printed picture, handed straight to the share. One renderer and one size
+     * for the screen preview, the PDF and the share, so nothing can be built at screen density on
+     * the way out.
+     */
+    fun shareImage(context: Context, customer: Customer, entries: List<Entry>, today: String) {
+        val picture = image(context, customer, entries, today)
+        Share.image(context, picture, "qayd-${customer.id}.png")
     }
 
     /** Every page stacked into one tall picture, which is what WhatsApp gets. */

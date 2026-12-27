@@ -1,6 +1,7 @@
 package lb.kiral.qayd
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -223,12 +224,12 @@ class FeaturesTest {
     }
 
     @Test
-    fun thePictureIsPrintedAtTwoHundredDotsPerInchWhateverThePhoneIs() {
+    fun thePictureIsPrintedAtThreeHundredDotsPerInchWhateverThePhoneIs() {
         val base: Context = ApplicationProvider.getApplicationContext()
         val (who, lines) = nasser()
         val plain = Statement.pages(base, who, lines, today)
-        assertEquals("one page at 200 dpi is 1654 wide", 1654, plain.first().width)
-        assertEquals("and 2339 tall", 2339, plain.first().height)
+        assertEquals("one page at 300 dpi is 2480 wide", 2480, plain.first().width)
+        assertEquals("and 3508 tall", 3508, plain.first().height)
 
         // The same statement drawn on a phone of another density must be the same picture.
         val config = android.content.res.Configuration(base.resources.configuration)
@@ -237,6 +238,44 @@ class FeaturesTest {
         val onDense = Statement.pages(dense, who, lines, today)
         assertEquals(plain.first().width, onDense.first().width)
         assertEquals(plain.first().height, onDense.first().height)
+    }
+
+    /** The picture the share intent actually carries, read back from the file the app wrote. */
+    @Test
+    fun thePictureHandedToWhatsAppIsThePrintedOne() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val (who, lines) = nasser()
+        Statement.shareImage(context, who, lines, today)
+
+        val application = org.robolectric.Shadows.shadowOf(
+            ApplicationProvider.getApplicationContext<android.app.Application>()
+        )
+        val started = application.nextStartedActivity
+        assertTrue("a share was started", started != null)
+        // WhatsApp may not be installed in the test, in which case a chooser carries the send.
+        val send = if (started.action == Intent.ACTION_CHOOSER) {
+            started.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+        } else {
+            started
+        }
+        assertTrue("the share carries a send", send != null)
+        assertEquals("the picture goes as a png", "image/png", send.type)
+        val uri = send.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)
+        assertTrue("the share carries a file", uri != null)
+
+        val shared = android.graphics.BitmapFactory.decodeStream(context.contentResolver.openInputStream(uri))
+        assertTrue("the shared picture is printed at 300 dpi", shared.width >= 2480)
+        assertEquals(3508, shared.height)
+        // Nothing on the way out shrank it: what is handed over is what was rendered.
+        val expected = Statement.image(context, who, lines, today)
+        assertEquals(expected.width, shared.width)
+        assertEquals(expected.height, shared.height)
+
+        val dump = File("build/screenshots/27-share-one-page.png")
+        dump.parentFile?.mkdirs()
+        FileOutputStream(dump).use { expected.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        println("SHARED>>> ${shared.width}x${shared.height} bytes=${dump.length()}")
+        assertTrue("the file is a full picture, not a thumbnail", dump.length() > 500_000)
     }
 
     @Test
