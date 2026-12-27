@@ -94,7 +94,7 @@ object Statement {
             lines += ""
             lines += "لا توجد حركات على هذا الحساب"
             lines += ""
-            lines += "شكراً لتعاملكم معنا — قيد"
+            lines += "شكراً لتعاملكم معنا"
             return lines.joinToString("\n")
         }
 
@@ -138,7 +138,7 @@ object Statement {
         }
 
         lines += ""
-        lines += "شكراً لتعاملكم معنا — قيد"
+        lines += "شكراً لتعاملكم معنا"
         return lines.joinToString("\n")
     }
 

@@ -90,7 +90,7 @@ class FeaturesTest {
 
         // A message, not a table.
         assertFalse("no column separators", text.contains("|"))
-        assertEquals("the only dash is the closing line", 1, Regex("—").findAll(text).count())
+        assertFalse("no dash anywhere", text.contains("—"))
         assertEquals("قيد – دفتر ديون المحل 🧾", lines[0])
         assertEquals("كشف حساب: أحمد صبّاح", lines[1])
         assertTrue(lines[2].startsWith("رقم الحساب: 4"))
@@ -128,7 +128,7 @@ class FeaturesTest {
         // The remaining is debts minus payments, and matches the sheet.
         val sheetUsd = Statement.totals(Statement.rows("c1", entries, Currency.USD))
         assertEquals(30_000L, sheetUsd.balance)
-        assertEquals("شكراً لتعاملكم معنا — قيد", lines.last())
+        assertEquals("شكراً لتعاملكم معنا", lines.last())
     }
 
     @Test
