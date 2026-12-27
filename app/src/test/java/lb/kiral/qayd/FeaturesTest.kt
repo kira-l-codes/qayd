@@ -54,6 +54,7 @@ class FeaturesTest {
             payment("e3", 70_000_000L, Currency.LBP, "2026-12-20")
         )
         val text = Statement.text(customer(), entries, today)
+        println("STATEMENT-TEXT>>>" + text.replace("\n", "\\n"))
         assertTrue(text.contains("كشف حساب: أحمد صبّاح"))
         assertTrue(text.contains("70123456"))
         assertTrue(text.contains("26/12/2026"))
