@@ -435,10 +435,10 @@ class ScreenTest {
         val ahmed = state.customers.first { it.name == "أحمد صبّاح" }.id
         state.saveEntry(ahmed, EntryKind.DEBT, 30_000L, Currency.USD, "2026-12-02", "بضاعة", category = "أجهزة")
         state.tab = Tab.REPORTS
-        var mode by mutableStateOf(ThemeMode.LIGHT)
-        compose.setContent { QaydTheme(mode) { QaydApp(state, checkForUpdates = false) } }
+        state.theme = ThemeMode.LIGHT
+        compose.setContent { QaydTheme(ThemeMode.LIGHT) { QaydApp(state, checkForUpdates = false) } }
         shot("28-reports-light")
-        compose.runOnIdle { mode = ThemeMode.OLED }
+        compose.runOnIdle { state.theme = ThemeMode.OLED }
         shot("29-reports-oled")
     }
 
@@ -643,6 +643,7 @@ class ScreenTest {
     fun theCustomerBalanceBlocksInDark() {
         val state = seeded()
         state.setRate(89_500L)
+        state.theme = ThemeMode.DARK
         compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
         compose.onNodeWithTag("nav-customers").performClick()
         compose.onNodeWithText("أحمد صبّاح", substring = true).performClick()
@@ -659,6 +660,7 @@ class ScreenTest {
     fun theCustomerBalanceBlocksInLight() {
         val state = seeded()
         state.setRate(89_500L)
+        state.theme = ThemeMode.LIGHT
         compose.setContent { QaydTheme(ThemeMode.LIGHT) { QaydApp(state, checkForUpdates = false) } }
         compose.onNodeWithTag("nav-customers").performClick()
         compose.onNodeWithText("أحمد صبّاح", substring = true).performClick()

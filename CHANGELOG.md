@@ -12,8 +12,10 @@
 - The home card is built the same way: two currency blocks with their headings and figures, the
   «مديونون» count sitting beside the title where it reads as deliberate, and the same approximate
   total in both currencies.
-- The number keypad ticks like every other button: the digits, «00», «.» and the backspace all go
-  through the same sound and the same switch.
+- The number keypad ticks like every other button, and the tick now runs through the whole app:
+  every key, chip, pill, row and sheet action sounds, with one warmer note for the confirming
+  actions (saving a debt, a payment, a customer, and deleting). The sound is always on and follows
+  the phone's silent mode; the «أصوات اللمس» switch is gone from the settings.
 
 ## 1.4.1
 
