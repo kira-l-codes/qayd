@@ -640,12 +640,10 @@ class ScreenTest {
     }
 
     @Test
-    fun theCustomerBalanceBlocksInDarkAndLight() {
+    fun theCustomerBalanceBlocksInDark() {
         val state = seeded()
         state.setRate(89_500L)
-        val ahmed = state.customers.first { it.name == "أحمد صبّاح" }.id
-        var mode by mutableStateOf(ThemeMode.DARK)
-        compose.setContent { QaydTheme(mode) { QaydApp(state, checkForUpdates = false) } }
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
         compose.onNodeWithTag("nav-customers").performClick()
         compose.onNodeWithText("أحمد صبّاح", substring = true).performClick()
         compose.waitForIdle()
@@ -655,8 +653,18 @@ class ScreenTest {
         compose.onNodeWithTag("approx-total").assertExists()
         compose.onNodeWithText("≈ المجموع", substring = true).assertExists()
         shot("41-customer-blocks-dark")
-        compose.runOnIdle { mode = ThemeMode.LIGHT }
+    }
+
+    @Test
+    fun theCustomerBalanceBlocksInLight() {
+        val state = seeded()
+        state.setRate(89_500L)
+        compose.setContent { QaydTheme(ThemeMode.LIGHT) { QaydApp(state, checkForUpdates = false) } }
+        compose.onNodeWithTag("nav-customers").performClick()
+        compose.onNodeWithText("أحمد صبّاح", substring = true).performClick()
         compose.waitForIdle()
+        compose.onNodeWithTag("approx-total").assertExists()
         shot("42-customer-blocks-light")
     }
+}
 }
