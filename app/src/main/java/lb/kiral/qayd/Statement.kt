@@ -176,10 +176,10 @@ object Statement {
     private const val PAGE_W = 1240
     private const val PAGE_H = 1754
 
-    /** A4 at 300 dpi, whatever the phone's own density is: 2480 x 3508 for the whole page. */
-    private const val RENDER_W = 2480
-    private const val RENDER_H = 3508
-    private const val DPI_SCALE = RENDER_W / PAGE_W
+    /** A4 at 200 dpi, whatever the phone's own density is: 1654 x 2339 for the whole page. */
+    private const val RENDER_W = 1654
+    private const val RENDER_H = 2339
+    private const val DPI_SCALE = 1654f / 1240f
     private const val M = 56f
 
     /** A4 in points, which is what a printer expects and what the PDF page is. */
@@ -209,14 +209,16 @@ object Statement {
         val rowHeight: Float,
         val cardHeight: Float,
         val headerTail: Float,
-        val footerTop: Float
+        val footerTop: Float,
+        val totalsHeight: Float
     )
 
     private val LADDER = listOf(
-        Gaps(sectionGap = 26f, rowHeight = 104f, cardHeight = 210f, headerTail = 156f, footerTop = 96f),
-        Gaps(sectionGap = 20f, rowHeight = 96f, cardHeight = 196f, headerTail = 146f, footerTop = 88f),
-        Gaps(sectionGap = 14f, rowHeight = 88f, cardHeight = 184f, headerTail = 136f, footerTop = 80f),
-        Gaps(sectionGap = 10f, rowHeight = 82f, cardHeight = 172f, headerTail = 128f, footerTop = 74f)
+        Gaps(26f, 104f, 210f, 156f, 96f, 168f),
+        Gaps(20f, 96f, 196f, 146f, 88f, 160f),
+        Gaps(14f, 88f, 180f, 132f, 80f, 150f),
+        Gaps(10f, 80f, 166f, 118f, 72f, 142f),
+        Gaps(8f, 74f, 152f, 104f, 64f, 134f)
     )
 
     /**
@@ -244,6 +246,17 @@ object Statement {
     fun shareImage(context: Context, customer: Customer, entries: List<Entry>, today: String) {
         val picture = image(context, customer, entries, today)
         Share.image(context, picture, "qayd-${customer.id}.png")
+    }
+
+    /** For the tests and the log: how tall the sheet is at each step, against the room it has. */
+    fun ladderReport(context: Context, customer: Customer, entries: List<Entry>, today: String): String {
+        val lines = ArrayList<String>()
+        for ((index, gaps) in LADDER.withIndex()) {
+            val room = PAGE_H - gaps.footerTop - M - 4f
+            val height = Sheet(context, customer, entries, today, gaps, breaks = false).measure()
+            lines += "step $index: height=${height.toInt()} room=${room.toInt()} fits=${height <= room}"
+        }
+        return lines.joinToString("\n")
     }
 
     /** Every page stacked into one tall picture, which is what WhatsApp gets. */
@@ -473,15 +486,15 @@ object Statement {
             canvas.text(
                 title,
                 body.right - 22f,
-                body.top + 42f,
+                body.top + height * 0.20f,
                 paint(bold, 24f, if (settled) GREEN else NAVY)
             )
             if (settled) {
-                canvas.text("مسدد بالكامل", body.right - 22f, body.top + 118f, paint(bold, 44f, GREEN))
-                canvas.text("لا مبلغ متبقٍ في هذه العملة", body.right - 22f, body.top + 160f, paint(regular, 22f, MUTED))
+                canvas.text("مسدد بالكامل", body.right - 22f, body.top + height * 0.60f, paint(bold, 44f, GREEN))
+                canvas.text("لا مبلغ متبقٍ في هذه العملة", body.right - 22f, body.top + height * 0.84f, paint(regular, 22f, MUTED))
             } else {
-                canvas.money(value, currency, body.right - 22f, body.top + 122f, paint(bold, 52f, RED), RED)
-                canvas.text("المبلغ المطلوب تسديده", body.right - 22f, body.top + 164f, paint(regular, 22f, MUTED))
+                canvas.money(value, currency, body.right - 22f, body.top + height * 0.60f, paint(bold, 52f, RED), RED)
+                canvas.text("المبلغ المطلوب تسديده", body.right - 22f, body.top + height * 0.84f, paint(regular, 22f, MUTED))
             }
         }
 
@@ -490,7 +503,7 @@ object Statement {
         private fun section(currency: Currency, rows: List<Row>) {
             val total = totals(rows)
             val headHeight = 56f + 46f
-            val footHeight = 168f + 26f + 18f
+            val footHeight = gaps.totalsHeight + gaps.sectionGap + 18f
             val lines = rows.size.coerceAtLeast(1)
             val whole = headHeight + lines * ROW_H + footHeight
             // Room a section has when it starts at the top of a fresh page.
@@ -569,23 +582,27 @@ object Statement {
         }
 
         private fun totalsBlock(total: Totals, currency: Currency) {
-            ensure(190f)
-            val box = RectF(M, y, PAGE_W - M, y + 168f)
+            val height = gaps.totalsHeight
+            ensure(height + 22f)
+            val box = RectF(M, y, PAGE_W - M, y + height)
             canvas.drawRoundRect(box, 18f, 18f, fill(SLATE))
-            canvas.text("إجمالي الديون", box.right - 24f, box.top + 44f, paint(regular, 24f, MUTED))
-            canvas.money(total.debt, currency, box.right - 24f - 300f, box.top + 44f, paint(bold, 26f, RED), RED)
-            canvas.text("إجمالي الدفعات", box.right - 24f, box.top + 90f, paint(regular, 24f, MUTED))
-            canvas.money(total.payment, currency, box.right - 24f - 300f, box.top + 90f, paint(bold, 26f, GREEN), GREEN)
-            canvas.text("الرصيد النهائي", box.right - 24f, box.top + 140f, paint(bold, 26f, NAVY))
+            val first = box.top + height * 0.26f
+            val second = box.top + height * 0.54f
+            val third = box.top + height * 0.82f
+            canvas.text("إجمالي الديون", box.right - 24f, first, paint(regular, 24f, MUTED))
+            canvas.money(total.debt, currency, box.right - 24f - 300f, first, paint(bold, 26f, RED), RED)
+            canvas.text("إجمالي الدفعات", box.right - 24f, second, paint(regular, 24f, MUTED))
+            canvas.money(total.payment, currency, box.right - 24f - 300f, second, paint(bold, 26f, GREEN), GREEN)
+            canvas.text("الرصيد النهائي", box.right - 24f, third, paint(bold, 26f, NAVY))
             canvas.money(
                 total.balance,
                 currency,
                 box.right - 24f - 300f,
-                box.top + 140f,
+                third,
                 paint(bold, 30f, if (total.balance == 0L) GREEN else NAVY),
                 if (total.balance == 0L) GREEN else NAVY
             )
-            y += 168f
+            y += height
         }
 
         // ---- drawing helpers

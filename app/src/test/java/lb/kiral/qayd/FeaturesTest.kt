@@ -224,12 +224,12 @@ class FeaturesTest {
     }
 
     @Test
-    fun thePictureIsPrintedAtThreeHundredDotsPerInchWhateverThePhoneIs() {
+    fun thePictureIsPrintedAtTwoHundredDotsPerInchWhateverThePhoneIs() {
         val base: Context = ApplicationProvider.getApplicationContext()
         val (who, lines) = nasser()
         val plain = Statement.pages(base, who, lines, today)
-        assertEquals("one page at 300 dpi is 2480 wide", 2480, plain.first().width)
-        assertEquals("and 3508 tall", 3508, plain.first().height)
+        assertEquals("one page at 200 dpi is 1654 wide", 1654, plain.first().width)
+        assertEquals("and 2339 tall", 2339, plain.first().height)
 
         // The same statement drawn on a phone of another density must be the same picture.
         val config = android.content.res.Configuration(base.resources.configuration)
@@ -264,8 +264,8 @@ class FeaturesTest {
         assertTrue("the share carries a file", uri != null)
 
         val shared = android.graphics.BitmapFactory.decodeStream(context.contentResolver.openInputStream(uri))
-        assertTrue("the shared picture is printed at 300 dpi", shared.width >= 2480)
-        assertEquals(3508, shared.height)
+        assertTrue("the shared picture is printed at 200 dpi", shared.width >= 1654)
+        assertEquals(2339, shared.height)
         // Nothing on the way out shrank it: what is handed over is what was rendered.
         val expected = Statement.image(context, who, lines, today)
         assertEquals(expected.width, shared.width)
@@ -276,6 +276,31 @@ class FeaturesTest {
         FileOutputStream(dump).use { expected.compress(Bitmap.CompressFormat.PNG, 100, it) }
         println("SHARED>>> ${shared.width}x${shared.height} bytes=${dump.length()}")
         assertTrue("the file is a full picture, not a thumbnail", dump.length() > 500_000)
+    }
+
+    @Test
+    fun hisNineMovementCustomerComesOutAsOnePage() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val who = Customer(id = "m1", name = "محمود درويش", createdAt = 8L, accountNo = 1)
+        val dollars = listOf(10_00L, 30_00L, 5_00L, 5_00L, 9_00L, 7_00L, 14_00L)
+        val lines = dollars.mapIndexed { index, amount ->
+            Entry(
+                "md$index", "m1", EntryKind.DEBT, amount, Currency.USD,
+                "2026-12-" + (index + 1).toString().padStart(2, '0'), "", index.toLong(), "قطع"
+            )
+        } + listOf(
+            Entry("ml1", "m1", EntryKind.DEBT, 40_000_000L, Currency.LBP, "2026-12-20", "", 20L, "ايجار"),
+            Entry("ml2", "m1", EntryKind.DEBT, 60_000_000L, Currency.LBP, "2026-12-21", "", 21L, "تسريح")
+        )
+        val report = Statement.ladderReport(context, who, lines, today)
+        val dump = File("build/screenshots/28-ladder.txt")
+        dump.parentFile?.mkdirs()
+        dump.writeText(report)
+        val pages = Statement.pages(context, who, lines, today)
+        assertEquals("nine movements fit one page:\n$report", 1, pages.size)
+        val page = pages.single()
+        val file = File("build/screenshots/29-mahmoud-one-page.png")
+        FileOutputStream(file).use { page.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     @Test
