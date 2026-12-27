@@ -161,6 +161,9 @@ class FeaturesTest {
         val pages = Statement.pages(context, who, lines, today)
         assertEquals("his statement is one page", 1, pages.size)
         val page = pages.single()
+        val file = File("build/screenshots/23-nasser-one-page.png")
+        file.parentFile?.mkdirs()
+        FileOutputStream(file).use { page.compress(Bitmap.CompressFormat.PNG, 100, it) }
         assertTrue("the footer is on that page", inkIn(page, page.height - 110, page.height - 30))
         // The two sections are both there: the dollars section head sits above the lira one.
         assertTrue("the page carries the whole sheet", inkIn(page, 600, 1400))
@@ -186,6 +189,11 @@ class FeaturesTest {
             )
         }
         assertTrue("the last page carries the footer", inkIn(pages.last(), pages.last().height - 110, pages.last().height - 30))
+        pages.forEachIndexed { index, page ->
+            val file = File("build/screenshots/24-long-page-${index + 1}.png")
+            file.parentFile?.mkdirs()
+            FileOutputStream(file).use { page.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
     }
 
     @Test
