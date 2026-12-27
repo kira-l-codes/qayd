@@ -213,6 +213,9 @@ object Statement {
         val totalsHeight: Float
     )
 
+    /** Under this share of the page, moving a section whole would leave a page nearly empty. */
+    private const val FILL_ENOUGH = 0.35f
+
     private val LADDER = listOf(
         Gaps(26f, 104f, 210f, 156f, 96f, 168f),
         Gaps(20f, 96f, 196f, 146f, 88f, 160f),
@@ -356,10 +359,7 @@ object Statement {
             }
         }
 
-        /** Under this share of the page, moving a section whole would leave a page nearly empty. */
-    private const val FILL_ENOUGH = 0.35f
-
-    /** A row or a block only starts where it fits whole; otherwise the sheet turns the page. */
+        /** A row or a block only starts where it fits whole; otherwise the sheet turns the page. */
         private fun ensure(needed: Float) {
             if (!breaks) return
             if (y + needed > PAGE_H - gaps.footerTop) newPage(continued = true)

@@ -2,6 +2,7 @@ package lb.kiral.qayd.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -33,6 +35,8 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -50,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import lb.kiral.qayd.Balances
 import lb.kiral.qayd.CategoryReport
 import lb.kiral.qayd.Currency
@@ -114,30 +119,29 @@ fun StatementScreen(state: QaydState, customerId: String) {
             Modifier
                 .align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(bottom = 24.dp, start = 16.dp, end = 16.dp)
+                .padding(bottom = 24.dp, start = 12.dp, end = 12.dp)
                 .fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            PillButton(
-                text = "صورة",
-                onClick = { Statement.shareImage(context, customer, entries, today) },
-                icon = Icons.Rounded.Share,
-                modifier = Modifier.weight(1f),
-                testTag = "share-image"
+            // Four actions of one shape and one height: the label never wraps, never clips.
+            StatementAction(
+                label = "صورة",
+                tag = "share-image",
+                primary = true,
+                onClick = { Statement.shareImage(context, customer, entries, today) }
             )
-            PillButton(
-                text = "PDF",
+            StatementAction(
+                label = "PDF",
+                tag = "share-pdf",
                 onClick = {
                     val dir = File(context.cacheDir, "shared").apply { mkdirs() }
                     val file = Statement.pdf(context, customer, entries, today, File(dir, "qayd-${customer.id}.pdf"))
                     Share.pdf(context, file)
-                },
-                filled = false,
-                modifier = Modifier.weight(1f),
-                testTag = "share-pdf"
+                }
             )
-            PillButton(
-                text = "نص",
+            StatementAction(
+                label = "نص",
+                tag = "share-text",
                 onClick = {
                     // A long history asks first: every movement, or only the summary.
                     if (Statement.isLong(customer.id, entries)) {
@@ -145,13 +149,11 @@ fun StatementScreen(state: QaydState, customerId: String) {
                     } else {
                         Share.text(context, Statement.text(customer, entries, today))
                     }
-                },
-                filled = false,
-                modifier = Modifier.weight(1f),
-                testTag = "share-text"
+                }
             )
-            PillButton(
-                text = "حفظ",
+            StatementAction(
+                label = "حفظ",
+                tag = "save-phone",
                 onClick = {
                     val picture = Statement.image(context, customer, entries, today)
                     val savedPicture = Save.image(context, picture, "qayd-${customer.id}.png")
@@ -164,10 +166,7 @@ fun StatementScreen(state: QaydState, customerId: String) {
                         savedPaper != null -> "انحفظت في التنزيلات"
                         else -> "ما انحفظت"
                     }
-                },
-                filled = false,
-                modifier = Modifier.weight(1f),
-                testTag = "save-phone"
+                }
             )
         }
 
@@ -194,6 +193,46 @@ fun StatementScreen(state: QaydState, customerId: String) {
                     modifier = Modifier.testTag("text-summary")
                 )
             }
+        }
+    }
+}
+
+/** One of the four statement actions: same shape, same height, a label that never wraps. */
+@Composable
+private fun RowScope.StatementAction(
+    label: String,
+    tag: String,
+    primary: Boolean = false,
+    onClick: () -> Unit
+) {
+    val colors = Qayd.colors
+    Surface(
+        modifier = Modifier
+            .weight(1f)
+            .height(54.dp)
+            .clip(CircleShape)
+            .clickable(onClick = ticked(onClick))
+            .testTag(tag),
+        shape = CircleShape,
+        color = if (primary) colors.mint else colors.surfaceHigh,
+        contentColor = if (primary) colors.mintInk else colors.text,
+        border = if (primary) null else BorderStroke(1.dp, colors.hairline)
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 2.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                label,
+                style = Type.label,
+                fontSize = 15.sp,
+                maxLines = 1,
+                softWrap = false,
+                color = if (primary) colors.mintInk else colors.text,
+                modifier = Modifier.testTag("label-$tag")
+            )
         }
     }
 }

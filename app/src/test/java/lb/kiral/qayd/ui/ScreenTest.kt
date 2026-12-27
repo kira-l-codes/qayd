@@ -597,6 +597,48 @@ class ScreenTest {
         compose.onNodeWithText("≈", substring = true).assertDoesNotExist()
     }
 
+    /** Every action keeps its label on one line: a wrapped label shows up as a taller node. */
+    private fun assertActionsAreOneLine(fontScale: Float) {
+        val limit = 15f * 1.6f * fontScale + 3f
+        for (tag in listOf("share-image", "share-pdf", "share-text", "save-phone")) {
+            compose.onNodeWithTag(tag).assertExists()
+            val label = compose.onNodeWithTag("label-$tag").getBoundsInRoot()
+            assertTrue(
+                "$tag label stays on one line at font scale $fontScale: ${label.height.value}dp of $limit",
+                label.height.value <= limit
+            )
+        }
+    }
+
+    @Test
+    fun theFourStatementActionsKeepTheirLabelsOnOneLine() {
+        val state = seeded()
+        val ahmed = state.customers.first { it.name == "أحمد صبّاح" }.id
+        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { StatementScreen(state, ahmed) } } }
+        compose.waitForIdle()
+        assertActionsAreOneLine(1f)
+        shot("32-actions-normal")
+    }
+
+    @Test
+    fun theFourStatementActionsKeepTheirLabelsOnOneLineOnANarrowPhoneAtALargeFont() {
+        val state = seeded()
+        val ahmed = state.customers.first { it.name == "أحمد صبّاح" }.id
+        compose.setContent {
+            val base = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 2f)) {
+                QaydTheme(ThemeMode.DARK) {
+                    AppBackground {
+                        Box(Modifier.width(300.dp).fillMaxHeight()) { StatementScreen(state, ahmed) }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertActionsAreOneLine(2f)
+        shot("33-actions-large-font")
+    }
+
     /** The splash drawn into a bitmap at this instant, so its pixels can be read. */
     private fun frame(): Bitmap {
         val view: View = compose.activity.window.decorView
