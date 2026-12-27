@@ -614,7 +614,10 @@ fun CustomerScreen(state: QaydState, customerId: String) {
 
         GlassHeader(
             title = customer.name,
-            subtitle = customer.phone.ifBlank { null },
+            subtitle = listOfNotNull(
+                customer.phone.ifBlank { null },
+                customer.accountNo.takeIf { it > 0 }?.let { "رقم الحساب $it" }
+            ).joinToString(" · ").ifBlank { null },
             scrolled = scrolled,
             onBack = { state.back() },
             onMenu = { state.showCustomerMenu = true },

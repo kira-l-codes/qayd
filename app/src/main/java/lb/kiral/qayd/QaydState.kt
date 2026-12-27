@@ -91,6 +91,7 @@ class QaydState(val store: Store) {
 
     fun load() {
         ledger = store.loadLedger()
+        numberTheCustomersWithoutOne()
         settings = store.loadSettings()
         theme = runCatching { ThemeMode.valueOf(settings.theme.uppercase()) }.getOrDefault(ThemeMode.DARK)
         if (store.damagedFiles().isNotEmpty()) {
@@ -155,11 +156,35 @@ class QaydState(val store: Store) {
             name = clean,
             phone = phone.trim(),
             notes = notes.trim(),
-            createdAt = System.currentTimeMillis()
+            createdAt = System.currentTimeMillis(),
+            accountNo = nextAccountNo()
         )
         persist(ledger.copy(customers = ledger.customers + customer))
         message = "أُضيف الزبون"
         return true
+    }
+
+    /** The next number in the book: one past the highest ever given, so a number is never reused. */
+    private fun nextAccountNo(): Int = (customers.maxOfOrNull { it.accountNo } ?: 0) + 1
+
+    /**
+     * A customer from before the numbers existed gets his on the first launch that sees him: the
+     * oldest customer first, each taking the lowest number nobody holds. It is written once and then
+     * never changes, so a statement he has already sent still matches his card.
+     */
+    private fun numberTheCustomersWithoutOne() {
+        if (customers.none { it.accountNo <= 0 }) return
+        val taken = customers.map { it.accountNo }.filter { it > 0 }.toMutableSet()
+        var next = 1
+        val numbered = customers
+            .sortedWith(compareBy<Customer> { it.createdAt }.thenBy { it.id })
+            .map { customer ->
+                if (customer.accountNo > 0) return@map customer
+                while (next in taken) next++
+                taken += next
+                customer.copy(accountNo = next)
+            }
+        persist(ledger.copy(customers = numbered))
     }
 
     fun updateCustomer(customer: Customer) {

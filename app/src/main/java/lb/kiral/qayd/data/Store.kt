@@ -148,7 +148,8 @@ class Store(private val dir: File) {
                 phone = row.optString("phone"),
                 notes = row.optString("notes"),
                 createdAt = row.optLong("createdAt", 0L),
-                promiseDate = row.optString("promiseDate")
+                promiseDate = row.optString("promiseDate"),
+                accountNo = row.optInt("accountNo", 0)
             )
         }
         return list
@@ -186,6 +187,7 @@ class Store(private val dir: File) {
         put("notes", customer.notes)
         put("createdAt", customer.createdAt)
         put("promiseDate", customer.promiseDate)
+        put("accountNo", customer.accountNo)
     }
 
     private fun entryToJson(entry: Entry): JSONObject = JSONObject().apply {

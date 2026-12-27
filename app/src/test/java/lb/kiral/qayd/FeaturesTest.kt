@@ -29,6 +29,36 @@ class FeaturesTest {
     @get:Rule
     val folder = TemporaryFolder()
 
+    @Test
+    fun everyCustomerHasHisOwnNumberAndKeepsIt() {
+        val store = Store(File(folder.newFolder(), "qayd"))
+        val state = QaydState(store)
+        state.load()
+        state.addCustomer("أحمد", "", "")
+        state.addCustomer("علي", "", "")
+        state.addCustomer("مروان", "", "")
+        assertEquals(setOf(1, 2, 3), state.customers.map { it.accountNo }.toSet())
+        val ahmed = state.customers.first { it.name == "أحمد" }.accountNo
+
+        // A number is never handed to anyone else, not even when its holder is deleted.
+        state.deleteCustomer(state.customers.first { it.name == "علي" }.id)
+        state.addCustomer("سامي", "", "")
+        assertEquals(4, state.customers.first { it.name == "سامي" }.accountNo)
+        assertEquals(ahmed, state.customers.first { it.name == "أحمد" }.accountNo)
+
+        // A customer from before the numbers existed gets one once, and it never moves again.
+        val older = Customer(id = "old1", name = "قديم", createdAt = 5L)
+        store.saveLedger(Ledger(customers = state.customers + older, entries = emptyList()))
+        val again = QaydState(store)
+        again.load()
+        val first = again.customers.associate { it.id to it.accountNo }
+        assertTrue(first.getValue("old1") > 0)
+        assertEquals(4, first.size + 1) // the four names above, plus the older one
+        val third = QaydState(store)
+        third.load()
+        assertEquals(first, third.customers.associate { it.id to it.accountNo })
+    }
+
     private val today = "2026-12-26"
 
     private fun customer(id: String = "c1", promise: String = "") = Customer(

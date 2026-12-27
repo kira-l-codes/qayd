@@ -71,6 +71,7 @@ object Statement {
         val lines = ArrayList<String>()
         lines += "*قيد — دفتر ديون المحل*"
         lines += "كشف حساب: ${customer.name}"
+        if (customer.accountNo > 0) lines += "رقم الحساب: ${customer.accountNo}"
         if (customer.phone.isNotBlank()) lines += customer.phone
         lines += "التاريخ: ${QDate.format(today)}"
         for (currency in listOf(Currency.USD, Currency.LBP)) {

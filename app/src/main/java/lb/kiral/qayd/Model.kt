@@ -24,7 +24,12 @@ data class Customer(
     val notes: String = "",
     val createdAt: Long = 0L,
     /** The day he promised to pay by, as yyyy-MM-dd, or blank when he has not promised one. */
-    val promiseDate: String = ""
+    val promiseDate: String = "",
+    /**
+     * His number in the shop's book, given once when he is created and never given to anyone else.
+     * Zero only until the app has written one, which happens the first time he is seen.
+     */
+    val accountNo: Int = 0
 )
 
 /**
