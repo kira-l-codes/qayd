@@ -644,9 +644,11 @@ class ScreenTest {
         val state = seeded()
         state.setRate(89_500L)
         state.theme = ThemeMode.DARK
+        state.message = null
         compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
         compose.onNodeWithTag("nav-customers").performClick()
         compose.onNodeWithText("أحمد صبّاح", substring = true).performClick()
+        compose.runOnIdle { state.message = null }
         compose.waitForIdle()
         compose.onNodeWithTag("balance-usd").assertExists()
         compose.onNodeWithTag("balance-lbp").assertExists()
@@ -661,9 +663,11 @@ class ScreenTest {
         val state = seeded()
         state.setRate(89_500L)
         state.theme = ThemeMode.LIGHT
+        state.message = null
         compose.setContent { QaydTheme(ThemeMode.LIGHT) { QaydApp(state, checkForUpdates = false) } }
         compose.onNodeWithTag("nav-customers").performClick()
         compose.onNodeWithText("أحمد صبّاح", substring = true).performClick()
+        compose.runOnIdle { state.message = null }
         compose.waitForIdle()
         compose.onNodeWithTag("approx-total").assertExists()
         shot("42-customer-blocks-light")
