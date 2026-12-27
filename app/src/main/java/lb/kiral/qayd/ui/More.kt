@@ -66,6 +66,7 @@ import lb.kiral.qayd.QaydState
 import lb.kiral.qayd.ReportPeriod
 import lb.kiral.qayd.Reports
 import lb.kiral.qayd.Route
+import lb.kiral.qayd.Save
 import lb.kiral.qayd.Share
 import lb.kiral.qayd.Statement
 
@@ -148,6 +149,25 @@ fun StatementScreen(state: QaydState, customerId: String) {
                 filled = false,
                 modifier = Modifier.weight(1f),
                 testTag = "share-text"
+            )
+            PillButton(
+                text = "حفظ",
+                onClick = {
+                    val picture = Statement.image(context, customer, entries, today)
+                    val savedPicture = Save.image(context, picture, "qayd-${customer.id}.png")
+                    val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+                    val paper = Statement.pdf(context, customer, entries, today, File(dir, "qayd-${customer.id}.pdf"))
+                    val savedPaper = Save.pdf(context, paper, "qayd-${customer.id}.pdf")
+                    state.message = when {
+                        savedPicture != null && savedPaper != null -> "انحفظت في الصور وفي التنزيلات"
+                        savedPicture != null -> "انحفظت في الصور"
+                        savedPaper != null -> "انحفظت في التنزيلات"
+                        else -> "ما انحفظت"
+                    }
+                },
+                filled = false,
+                modifier = Modifier.weight(1f),
+                testTag = "save-phone"
             )
         }
 

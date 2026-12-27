@@ -219,7 +219,7 @@ object Statement {
         Gaps(14f, 88f, 180f, 132f, 80f, 150f),
         Gaps(10f, 80f, 166f, 118f, 72f, 142f),
         Gaps(8f, 74f, 152f, 104f, 64f, 134f),
-        Gaps(6f, 70f, 140f, 96f, 56f, 124f)
+        Gaps(6f, 68f, 132f, 128f, 84f, 118f)
     )
 
     /**
@@ -389,15 +389,20 @@ object Statement {
             canvas.drawRect(RectF(M, line, PAGE_W - M, line + 2f), fill(BORDER))
 
             // Who the sheet is for, and when it was drawn.
-            canvas.text(customer.name, PAGE_W - M, line + 74f, paint(bold, 46f, NAVY))
+            canvas.text(customer.name, PAGE_W - M, line + gaps.headerTail * 0.56f, paint(bold, 46f, NAVY))
             val parts = ArrayList<String>()
             if (customer.accountNo > 0) parts += "رقم الحساب: ${customer.accountNo}"
             if (customer.phone.isNotBlank()) parts += customer.phone
             if (parts.isNotEmpty()) {
-                canvas.text(parts.joinToString("  ·  "), PAGE_W - M, line + 112f, paint(regular, 24f, MUTED))
+                canvas.text(
+                    parts.joinToString("  ·  "),
+                    PAGE_W - M,
+                    line + gaps.headerTail * 0.86f,
+                    paint(regular, 24f, MUTED)
+                )
             }
-            canvas.text(QDate.format(today), M, line + 74f, paint(bold, 28f, NAVY), Paint.Align.LEFT)
-            canvas.text("تاريخ الإصدار", M, line + 112f, paint(regular, 22f, FAINT), Paint.Align.LEFT)
+            canvas.text(QDate.format(today), M, line + gaps.headerTail * 0.56f, paint(bold, 28f, NAVY), Paint.Align.LEFT)
+            canvas.text("تاريخ الإصدار", M, line + gaps.headerTail * 0.86f, paint(regular, 22f, FAINT), Paint.Align.LEFT)
             y = line + gaps.headerTail
         }
 
