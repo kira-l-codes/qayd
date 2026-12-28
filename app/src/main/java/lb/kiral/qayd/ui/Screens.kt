@@ -117,6 +117,7 @@ fun HomeShell(state: QaydState) {
         if (uri != null) state.importFrom(context, uri)
     }
 
+    val colors = Qayd.colors
     Box(Modifier.fillMaxSize().imePadding()) {
         AnimatedContent(
             targetState = state.tab,
@@ -158,6 +159,39 @@ fun HomeShell(state: QaydState) {
                 modifier = actionModifier,
                 testTag = "fab-add-debt"
             )
+        }
+
+        // A change that has not reached the server yet says so, instead of looking saved.
+        if (state.syncProblem == null && state.signedIn && state.sync.pending.isNotEmpty()) {
+            Row(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(top = 8.dp, start = 16.dp, end = 16.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceHigh)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .testTag("sync-pending"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(pendingLabel(state.sync.pending.size), style = Type.small, color = colors.muted)
+            }
+        }
+
+        state.syncProblem?.let { problem ->
+            Row(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(top = 8.dp, start = 16.dp, end = 16.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceHigh)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .testTag("sync-problem"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(problem, style = Type.small, color = colors.danger)
+            }
         }
 
         QaydNavBar(
@@ -1115,6 +1149,13 @@ fun CustomerFilterSheet(state: QaydState, onDismiss: () -> Unit) {
     }
 }
 
+/** «٣ تغييرات بانتظار الإرسال» — the queue on screen, so saved and sent never look the same. */
+private fun pendingLabel(count: Int): String = when (count) {
+    1 -> "تغيير واحد بانتظار الإرسال"
+    2 -> "تغييران بانتظار الإرسال"
+    else -> "$count تغييرات بانتظار الإرسال"
+}
+
 /** What the overflow holds: the look, the two backup paths, the update check. */
 @Composable
 fun HomeMenuSheet(state: QaydState, onExport: () -> Unit, onImport: () -> Unit) {
@@ -1132,7 +1173,8 @@ fun HomeMenuSheet(state: QaydState, onExport: () -> Unit, onImport: () -> Unit) 
             SheetAction(
                 Icons.Rounded.Refresh,
                 if (state.syncing) "عم تتزامن…" else "مزامنة الآن",
-                onClick = { scope.launch { state.syncNow(announce = true) } },
+                // The same call the app makes on its own: the sheet's scope must not own the sync.
+                onClick = { state.syncNowInBackground(announce = true) },
                 value = if (state.sync.lastSyncAt > 0L) QDate.stamp(state.sync.lastSyncAt) else "أول مزامنة"
             )
             if (state.sync.conflicts.isNotEmpty()) {

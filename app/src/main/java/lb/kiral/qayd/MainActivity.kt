@@ -1,5 +1,7 @@
 package lb.kiral.qayd
 
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -27,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import lb.kiral.qayd.data.Store
 import lb.kiral.qayd.ui.AppBackground
 import lb.kiral.qayd.ui.CustomerScreen
@@ -45,6 +49,21 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val state = QaydState(Store(filesDir))
         state.load()
+        // Every way the app comes back to life syncs the same way: opening it, coming back to the
+        // front, and the network coming back. The store is on screen at once either way.
+        lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) {
+                state.autoSync()
+            }
+        })
+        runCatching {
+            getSystemService(ConnectivityManager::class.java)
+                ?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        state.autoSync()
+                    }
+                })
+        }
         setContent { QaydApp(state, splash = true) }
     }
 }
@@ -67,9 +86,6 @@ fun QaydApp(
         if (checkForUpdates) {
             LaunchedEffect(Unit) { state.refreshUpdate() }
         }
-        // A signed-in phone syncs quietly every time the app opens; unsynced data stays put if offline.
-        LaunchedEffect(Unit) { state.syncNow(announce = false) }
-
         // The front door. On a fresh install, and on any launch with no stored session, the way in
         // is the whole screen: the shop behind it is not built at all, so nothing of it can be
         // tapped, read out by a screen reader, or reached by a back gesture.

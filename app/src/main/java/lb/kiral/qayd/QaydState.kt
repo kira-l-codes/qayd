@@ -5,7 +5,14 @@ import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import lb.kiral.qayd.data.Backup
 import lb.kiral.qayd.data.PendingMutation
@@ -78,6 +85,53 @@ class QaydState(
 
     var syncing by mutableStateOf(false)
         private set
+
+    /**
+     * Why the last sync did not finish, or null. An empty shop and a failed pull must never look
+     * the same on screen, so the screen reads this and says it out loud.
+     */
+    var syncProblem by mutableStateOf<String?>(null)
+        private set
+
+    /**
+     * Work that belongs to the app, not to a screen. The sign-in screen is gone the moment sign-in
+     * succeeds, and with it the coroutine that pressed the button; the pull that follows sign-in
+     * must not be cancelled with it.
+     */
+    private val work = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** The pull started by sign-in or by the app opening, so a caller can wait for it if it wants. */
+    internal var backgroundSync: Job? = null
+        private set
+
+    fun syncNowInBackground(announce: Boolean = false): Job {
+        val job = work.launch { syncNow(announce) }
+        backgroundSync = job
+        return job
+    }
+
+    /**
+     * One door for every automatic sync: the app opening, the app coming back to the front, the
+     * network coming back. Each of them does exactly what the others do, and the Settings button
+     * goes through the same call, so no trigger can ever do less than another.
+     */
+    fun autoSync(): Job = syncNowInBackground(announce = false)
+
+    private var pushSoonJob: Job? = null
+
+    /**
+     * A change was just written to the phone. It goes up on its own, a moment after the last change
+     * in a burst, instead of waiting for the app to be closed and opened again.
+     */
+    private fun syncSoon() {
+        if (!sync.signedIn) return
+        pushSoonJob?.cancel()
+        pushSoonJob = work.launch {
+            delay(PUSH_DELAY_MS)
+            syncNow(announce = false)
+        }
+        backgroundSync = pushSoonJob
+    }
 
     var showLogin by mutableStateOf(false)
 
@@ -438,6 +492,7 @@ class QaydState(
         // the shop is linked again, instead of being undone by the next pull.
         sync = sync.copy(pending = update(sync.pending))
         syncStore.save(sync)
+        syncSoon()
     }
 
     /**
@@ -551,7 +606,9 @@ class QaydState(
         } finally {
             syncing = false
         }
-        syncNow(announce = false)
+        // Not on the caller's coroutine: the login screen leaves the composition the instant this
+        // returns, and its scope would cancel the pull with it.
+        syncNowInBackground(announce = false)
         return true
     }
 
@@ -578,6 +635,7 @@ class QaydState(
             conflicts = sync.conflicts.filterIndexed { i, _ -> i != index }
         )
         syncStore.save(sync)
+        syncSoon()
         message = "رح تنعاد نسختك مع أول مزامنة"
     }
 
@@ -610,14 +668,23 @@ class QaydState(
      * Pushes the queued changes, then pulls everything new since the cursor and folds it into the
      * ledger. A conflict keeps the server's copy; nothing already on the phone is ever dropped.
      */
-    suspend fun syncNow(announce: Boolean = true) {
+    suspend fun syncNow(announce: Boolean = true) = syncLock.withLock { runSync(announce) }
+
+    /**
+     * One sync at a time. A trigger that arrives while a sync is running waits for it and then runs
+     * its own, so a change made in the middle of a sync is still pushed by the next one instead of
+     * being dropped by the guard.
+     */
+    private val syncLock = Mutex()
+
+    private suspend fun runSync(announce: Boolean) {
         val session = sync
         if (!session.signedIn) {
             if (announce) message = "ما أنت مربوط بالسيرفر — سجّل دخولك من القائمة"
             return
         }
-        if (syncing) return
         syncing = true
+        syncProblem = null
         var conflicts = 0
         var rejected = 0
         var shopNotice = false
@@ -698,7 +765,10 @@ class QaydState(
             failure = "ما في اتصال بالسيرفر — التعديلات محفوظة على الهاتف"
         } finally {
             syncing = false
-            if (failure != null) message = failure
+            if (failure != null) {
+                message = failure
+                syncProblem = failure
+            }
         }
     }
 
@@ -725,6 +795,9 @@ class QaydState(
     }
 }
 
+
+/** How long a burst of changes is left to settle before the queue is pushed. */
+private const val PUSH_DELAY_MS = 400L
 
 /** One line of the category report: a category, how many debts, and what they come to. */
 data class CategoryReport(

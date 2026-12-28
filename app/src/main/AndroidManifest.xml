@@ -4,6 +4,8 @@
     <!-- The app checks its own GitHub releases for a newer build and downloads it. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- The app pushes what he just wrote as soon as the network is back. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- WhatsApp first when the statement goes out, so the app may look for it. -->
     <queries>

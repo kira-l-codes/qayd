@@ -1,5 +1,7 @@
 package lb.kiral.qayd
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import lb.kiral.qayd.data.SyncHttpException
 import lb.kiral.qayd.data.Store
@@ -11,6 +13,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -47,6 +50,7 @@ class SyncStateTest {
         var pushError: Exception? = null
         var pullError: Exception? = null
         val pushed = mutableListOf<JSONArray>()
+        val pulls = mutableListOf<Long>()
         var pushResponse: (JSONArray) -> JSONObject = { mutations -> applied(mutations) }
         var pullResponse: (Long) -> JSONObject = { since -> pullResponse(rev = since) }
 
@@ -62,6 +66,7 @@ class SyncStateTest {
         }
 
         override suspend fun pull(baseUrl: String, token: String, since: Long): JSONObject {
+            pulls += since
             pullError?.let { throw it }
             return pullResponse(since)
         }
@@ -142,6 +147,7 @@ class SyncStateTest {
         assertEquals(2, SyncStore(dir).load().pending.size)
 
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
         fake.pullResponse = { since ->
             if (since == 0L) {
                 pullResponse(
@@ -184,6 +190,7 @@ class SyncStateTest {
         }
 
         assertTrue(state.signIn("https://qayd.test/", "owner@qayd.test", "pw", "Pixel 8"))
+        state.backgroundSync?.join()
 
         // Both local records went up as new records before anything was pulled.
         assertEquals(1, fake.pushed.size)
@@ -215,6 +222,7 @@ class SyncStateTest {
         val fake = FakeTransport()
         val state = newState(fake)
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
         assertEquals(0, fake.pushed.size) // nothing local: no records pushed on an empty sign-in
 
         state.addCustomer("علي", "96170000002", "")
@@ -254,6 +262,7 @@ class SyncStateTest {
         val fake = FakeTransport()
         val state = newState(fake)
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
         state.addCustomer("علي", "", "")
         val customerId = state.customers.first().id
         state.saveEntry(customerId, EntryKind.DEBT, 10000L, Currency.USD, "2026-12-02", "")
@@ -294,6 +303,7 @@ class SyncStateTest {
         val fake = FakeTransport()
         val state = newState(fake)
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
 
         state.addCustomer("زبون", "", "")
         val id = state.customers.first().id
@@ -311,6 +321,7 @@ class SyncStateTest {
         val fake = FakeTransport()
         val state = newState(fake)
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
         state.addCustomer("أحمد", "", "")
         val id = state.customers.first().id
 
@@ -338,6 +349,7 @@ class SyncStateTest {
         val fake = FakeTransport()
         val state = newState(fake)
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
         state.addCustomer("أحمد", "", "")
         val id = state.customers.first().id
 
@@ -364,6 +376,7 @@ class SyncStateTest {
         val fake = FakeTransport()
         val state = newState(fake)
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
         state.addCustomer("أحمد", "", "")
         val customerId = state.customers.first().id
         state.saveEntry(customerId, EntryKind.DEBT, 5000L, Currency.USD, "2026-12-02", "")
@@ -409,6 +422,7 @@ class SyncStateTest {
         fake.loginResult.getJSONObject("user").put("role", "employee")
         val state = newState(fake)
         assertTrue(state.signIn("https://qayd.test", "employee@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
         assertTrue(state.isEmployee)
     }
 
@@ -423,6 +437,7 @@ class SyncStateTest {
             else pullResponse(rev = 1, shop = shopJson(1))
         }
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
         assertEquals(1, state.customers.size)
 
         state.signOut()
@@ -444,6 +459,7 @@ class SyncStateTest {
         val fake = FakeTransport()
         val state = newState(fake)
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
 
         fake.pullResponse = { pullResponse(rev = 5, shop = shopJson(5)) }
         state.syncNow(announce = false)
@@ -471,6 +487,7 @@ class SyncStateTest {
         val fake = FakeTransport()
         val state = newState(fake)
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
         fake.pullResponse = { pullResponse(rev = 5, shop = shopJson(5)) }
         state.syncNow(announce = false)
         assertEquals(5L, state.sync.shopRev)
@@ -491,6 +508,7 @@ class SyncStateTest {
         val fake = FakeTransport()
         val state = newState(fake)
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
         state.addCustomer("أحمد", "", "")
         val id = state.customers.first().id
         fake.pullResponse = { pullResponse(rev = 1, shop = shopJson(1), customers = listOf(wireCustomer(id, "أحمد", 1))) }
@@ -530,6 +548,7 @@ class SyncStateTest {
         val fake = FakeTransport()
         val state = newState(fake)
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
         state.addCustomer("أحمد", "", "")
         val id = state.customers.first().id
 
@@ -557,6 +576,7 @@ class SyncStateTest {
         val state = newState(fake)
 
         assertFalse(state.signIn("http://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
         assertFalse(state.signedIn)
         assertEquals(0, fake.pushed.size)
         assertTrue(state.message.orEmpty().contains("https"))
@@ -568,6 +588,7 @@ class SyncStateTest {
         val state = newState(fake)
         state.setRate(95000L)
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
 
         fake.pullResponse = {
             pullResponse(
@@ -591,6 +612,7 @@ class SyncStateTest {
         val fake = FakeTransport()
         val state = newState(fake)
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
 
         // A fresh state over the same files is what the app builds on the next launch.
         val again = newState(fake)
@@ -606,6 +628,7 @@ class SyncStateTest {
         val state = newState(fake)
 
         assertFalse(state.signIn("https://qayd.test", "owner@qayd.test", "wrong", "Pixel"))
+        state.backgroundSync?.join()
         assertFalse(state.signedIn)
         assertEquals("الإيميل أو كلمة السر غير صحيحة", state.message)
     }
@@ -617,6 +640,7 @@ class SyncStateTest {
         val state = newState(fake)
 
         assertFalse(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
         assertFalse(state.syncing)
         assertTrue(state.message.orEmpty().contains("ما قدرنا نوصل"))
     }
@@ -626,6 +650,7 @@ class SyncStateTest {
         val fake = FakeTransport()
         val state = newState(fake)
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
         state.addCustomer("أحمد", "", "")
 
         // Tokens never expire, so a 401 is the only signal the session is gone.
@@ -641,6 +666,7 @@ class SyncStateTest {
     /** Signs in, puts one customer and one debt on the phone, and syncs them up. */
     private suspend fun seedShopA(fake: FakeTransport, state: QaydState): Pair<String, String> {
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
         state.addCustomer("زبون المحل الأول", "96170000001", "")
         val customerId = state.customers.first().id
         state.saveEntry(customerId, EntryKind.DEBT, 30000L, Currency.USD, "2026-12-02", "")
@@ -703,6 +729,7 @@ class SyncStateTest {
             pullResponse(rev = 2, shop = shopJson(2), customers = listOf(wireCustomer("b1", "زبون المحل التاني", 2)))
         }
         assertTrue(state.signIn("https://qayd.test", "other@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
 
         // Nothing of A went up, nothing of A is on screen, and B was pulled from zero.
         val pushedIds = fake.pushed.flatMap { batch -> (0 until batch.length()).map { batch.getJSONObject(it).getString("id") } }
@@ -726,6 +753,7 @@ class SyncStateTest {
         fake.loginResult.getJSONObject("shop").put("id", "s2")
         fake.pullResponse = { pullResponse(rev = 2, shop = shopJson(2), customers = listOf(wireCustomer("b1", "زبون المحل التاني", 2))) }
         assertTrue(state.signIn("https://qayd.test", "other@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
         state.signOut()
 
         // Back to A: the rows come down from the server, not from a leftover copy on the phone.
@@ -738,6 +766,7 @@ class SyncStateTest {
             }
         }
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
 
         assertEquals("s1", state.sync.shopId)
         assertEquals(listOf(customerA), state.customers.map { it.id })
@@ -769,10 +798,159 @@ class SyncStateTest {
         val id = state.customers.first().id
 
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
 
         // First link: what he wrote before he had an account goes up to the shop he chose.
         val pushedIds = fake.pushed.flatMap { batch -> (0 until batch.length()).map { batch.getJSONObject(it).getString("id") } }
         assertTrue(pushedIds.contains(id))
         assertTrue(state.customers.any { it.id == id })
+    }
+
+    // ---------------------------------------------------------------- the pull after sign-in
+
+    @Test
+    fun signingInPullsAtOnceEvenWhenTheCallersCoroutineDies() = runBlocking {
+        val fake = FakeTransport()
+        val state = newState(fake)
+        fake.pullResponse = { since ->
+            pullResponse(
+                rev = 4,
+                shop = shopJson(4),
+                customers = listOf(wireCustomer("k1", "زبون من السيرفر", 4)),
+                entries = listOf(wireEntry("ke1", "k1", 1500L, 4))
+            )
+        }
+
+        // The login screen is gone the instant sign-in succeeds; its scope dies with it, and that
+        // used to take the pull down too. Sign in from a scope we then cancel.
+        val screenScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+        val signIn: kotlinx.coroutines.Deferred<Boolean> = screenScope.async { state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel") }
+        assertTrue(signIn.await())
+        screenScope.cancel()
+
+        state.backgroundSync?.join()
+
+        assertEquals(0L, fake.pulls.first())
+        assertEquals(listOf("k1"), state.customers.map { it.id })
+        assertEquals(1, state.entries.size)
+        assertEquals(4L, state.sync.lastRev)
+        assertNull(state.syncProblem)
+    }
+
+
+    // ------------------------------------------------- the change pushes itself, with no restart
+
+    @Test
+    fun aChangeIsPushedWithoutLeavingAndReopeningTheApp() = runBlocking {
+        val fake = FakeTransport()
+        val state = newState(fake)
+        fake.pullResponse = { since -> pullResponse(rev = since, shop = shopJson(since)) }
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
+        val batchesBefore = fake.pushed.size
+
+        // He writes a debt and stays on the screen. Nothing else is pressed.
+        assertTrue(state.addCustomer("سمير", "96170000002", ""))
+        val customerId = state.customers.first().id
+        assertTrue(state.saveEntry(customerId, EntryKind.DEBT, 45000L, Currency.USD, "2026-12-02", "", category = "أجهزة"))
+        val entryId = state.entries.first().id
+        state.backgroundSync?.join()
+
+        val sent = fake.pushed.drop(batchesBefore).flatMap { batch ->
+            (0 until batch.length()).map { batch.getJSONObject(it).getString("id") }
+        }
+        assertTrue(sent.contains(customerId))
+        assertTrue(sent.contains(entryId))
+        assertTrue(state.sync.pending.isEmpty())
+        assertNull(state.syncProblem)
+    }
+
+    @Test
+    fun aChangeMadeOfflineGoesUpWhenTheNetworkComesBack() = runBlocking {
+        val fake = FakeTransport()
+        val state = newState(fake)
+        fake.pullResponse = { since -> pullResponse(rev = since, shop = shopJson(since)) }
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
+
+        // No network: the change stays queued and says so.
+        fake.pushError = RuntimeException("offline")
+        assertTrue(state.addCustomer("نادر", "96170000003", ""))
+        val customerId = state.customers.first().id
+        state.backgroundSync?.join()
+        assertTrue(state.customers.any { it.id == customerId })
+        assertTrue(state.sync.pending.any { it.id == customerId })
+        assertNotNull(state.syncProblem)
+
+        // The network comes back: the network callback calls exactly this.
+        fake.pushError = null
+        state.autoSync().join()
+        state.backgroundSync?.join()
+        assertTrue(state.sync.pending.isEmpty())
+        assertNull(state.syncProblem)
+        assertTrue(
+            fake.pushed.any { batch -> (0 until batch.length()).any { batch.getJSONObject(it).getString("id") == customerId } }
+        )
+    }
+
+    @Test
+    fun theSettingsSyncAndTheAutomaticSyncPushAndPullTheSameWay() = runBlocking {
+        val fake = FakeTransport()
+        val state = newState(fake)
+        fake.pullResponse = { since -> pullResponse(rev = since, shop = shopJson(since)) }
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
+
+        // The Settings button: push the queue, then pull.
+        assertTrue(state.addCustomer("وليد", "96170000004", ""))
+        val first = state.customers.first().id
+        val pushesBefore = fake.pushed.size
+        val pullsBefore = fake.pulls.size
+        state.syncNowInBackground(announce = true).join()
+        state.backgroundSync?.join()
+        assertTrue(fake.pushed.size > pushesBefore)
+        assertTrue(fake.pulls.size > pullsBefore)
+        assertTrue(state.sync.pending.isEmpty())
+
+        // The automatic door is the same work, not a lesser version of it.
+        assertTrue(state.addCustomer("هيثم", "96170000005", ""))
+        val second = state.customers.first { it.id != first }.id
+        val pushesAfter = fake.pushed.size
+        val pullsAfter = fake.pulls.size
+        state.autoSync().join()
+        state.backgroundSync?.join()
+        assertTrue(fake.pushed.size > pushesAfter)
+        assertTrue(fake.pulls.size > pullsAfter)
+        assertTrue(state.sync.pending.isEmpty())
+        assertTrue(
+            fake.pushed.any { batch -> (0 until batch.length()).any { batch.getJSONObject(it).getString("id") == second } }
+        )
+    }
+
+    @Test
+    fun anEmptyShopAndAFailedPullDoNotLookTheSame() = runBlocking {
+        val empty = FakeTransport()
+        val quiet = newState(empty)
+        empty.pullResponse = { pullResponse(rev = 0, shop = shopJson(0)) }
+        assertTrue(quiet.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        quiet.backgroundSync?.join()
+        quiet.backgroundSync?.join()
+        assertTrue(quiet.customers.isEmpty())
+        assertNull(quiet.syncProblem)
+
+        val broken = FakeTransport()
+        val dir2 = java.nio.file.Files.createTempDirectory("qaydstate2").toFile()
+        val state = QaydState(Store(dir2), SyncStore(dir2), broken)
+        state.load()
+        broken.pullError = RuntimeException("offline")
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
+        state.backgroundSync?.join()
+
+        assertTrue(state.customers.isEmpty())
+        assertNotNull(state.syncProblem)
+        assertTrue(state.syncProblem!!.contains("ما في اتصال"))
+        dir2.deleteRecursively()
+        Unit
     }
 }
