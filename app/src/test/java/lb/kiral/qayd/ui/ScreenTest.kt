@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -829,10 +830,13 @@ class ScreenTest {
         val state = seeded()
         compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
         compose.waitForIdle()
-        compose.onNodeWithText("تسجيل الدخول").assertExists()
+        compose.onNodeWithTag("login-screen").assertExists()
         compose.onNodeWithTag("login-email").assertExists()
         compose.onNodeWithTag("login-password").assertExists()
         compose.onNodeWithTag("login-submit").assertExists()
+        compose.onNodeWithText("قيد").assertExists()
+        // "made by Kira" in Latin, isolated so the RTL page cannot reorder it.
+        compose.onNodeWithTag("login-credit").assertTextContains("\u2066made by Kira\u2069")
         // No address to type, and no way out of the door into the app behind it.
         compose.onAllNodesWithTag("login-url").assertCountEquals(0)
         compose.onAllNodesWithTag("login-close").assertCountEquals(0)
@@ -845,7 +849,7 @@ class ScreenTest {
         val state = seeded()
         compose.setContent { QaydTheme(ThemeMode.OLED) { QaydApp(state, checkForUpdates = false) } }
         compose.waitForIdle()
-        compose.onNodeWithText("تسجيل الدخول").assertExists()
+        compose.onNodeWithTag("login-screen").assertExists()
         shot("51-signin-oled")
     }
 
@@ -855,7 +859,7 @@ class ScreenTest {
         state.seedSession("https://qayd.ispnet.online", "صاحب المحل", "محل الهواتف", emptyList())
         compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
         compose.waitForIdle()
-        compose.onAllNodesWithText("تسجيل الدخول").assertCountEquals(0)
+        compose.onAllNodesWithTag("login-screen").assertCountEquals(0)
         compose.onNodeWithTag("fab-add-debt").assertExists()
     }
 
@@ -868,7 +872,7 @@ class ScreenTest {
         compose.onNodeWithTag("fab-add-debt").assertExists()
         compose.runOnIdle { kotlinx.coroutines.runBlocking { state.signOut() } }
         compose.waitForIdle()
-        compose.onNodeWithText("تسجيل الدخول").assertExists()
+        compose.onNodeWithTag("login-screen").assertExists()
         compose.onAllNodesWithTag("fab-add-debt").assertCountEquals(0)
     }
 

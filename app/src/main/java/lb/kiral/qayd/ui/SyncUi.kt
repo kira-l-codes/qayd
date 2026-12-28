@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -78,48 +79,36 @@ fun LoginScreen(state: QaydState, dismissible: Boolean = true) {
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars)
             .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 18.dp)
+            .testTag("login-screen")
     ) {
-        Column(Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "تسجيل الدخول",
-                    style = Type.title,
-                    color = colors.text,
-                    modifier = Modifier.weight(1f)
-                )
-                if (dismissible) {
-                    Box(
-                        Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(colors.surfaceHigh)
-                            .clickable { state.showLogin = false }
-                            .testTag("login-close"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Rounded.Close, null, tint = colors.muted, modifier = Modifier.size(20.dp))
-                    }
-                }
-            }
-            Spacer(Modifier.height(6.dp))
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 28.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Spacer(Modifier.height(24.dp))
             Text(
-                "إيميل المحل وكلمة السر، وبعدها أنت داخل. اللي على الهاتف بينرفع أول مرة، وبعدها كل تعديل من أي جهاز بينتزل تلقائياً.",
-                style = Type.small,
-                color = colors.muted
+                "قيد",
+                style = Type.display.copy(fontSize = 54.sp, lineHeight = 66.sp, letterSpacing = (-0.5).sp),
+                color = colors.text
             )
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.width(44.dp).height(2.dp).background(colors.mint))
+            Spacer(Modifier.height(14.dp))
+            Text("دفتر ديون المحل", style = Type.small, color = colors.faint)
+            Spacer(Modifier.height(48.dp))
             QaydField(
                 value = email,
                 onValueChange = { email = it },
                 tag = "login-email",
-                label = "الإيميل",
-                placeholder = "owner@shop.test"
+                label = "الإيميل"
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
             PasswordField(password, { password = it })
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(28.dp))
             PillButton(
                 text = if (busy) "عم نسجّل الدخول…" else "دخول",
                 onClick = {
@@ -137,12 +126,32 @@ fun LoginScreen(state: QaydState, dismissible: Boolean = true) {
                 modifier = Modifier.fillMaxWidth(),
                 testTag = "login-submit"
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(26.dp))
+            // Latin script inside an RTL page: isolated, so it stays "made by Kira" and is not
+            // reordered by the bidi algorithm.
             Text(
-                "ما فيك تدخل بلا نت؟ التطبيق بيضل شغال عادي، وتعديلاتك بتنحفظ وبتروح مع أول مزامنة.",
+                Money.ltr("made by Kira"),
                 style = Type.small,
-                color = colors.faint
+                color = colors.faint,
+                modifier = Modifier.testTag("login-credit")
             )
+            Spacer(Modifier.height(24.dp))
+        }
+
+        if (dismissible) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp)
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.surfaceHigh)
+                    .clickable { state.showLogin = false }
+                    .testTag("login-close"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Close, null, tint = colors.muted, modifier = Modifier.size(20.dp))
+            }
         }
     }
 }
