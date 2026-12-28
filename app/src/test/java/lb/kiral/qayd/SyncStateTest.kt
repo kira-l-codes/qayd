@@ -89,6 +89,94 @@ class SyncStateTest {
         }
     }
 
+    /**
+     * A server that behaves like the real one: a revision per record from the shop's counter, a
+     * create with base_rev 0, the same payload twice is a no-op, a stale base_rev is a conflict, and
+     * an entry needs its customer to exist. Slow on demand, so a burst can overlap a push.
+     */
+    private inner class FaithfulServer(private val pushDelayMs: Long = 0L) : SyncTransport {
+        val records = LinkedHashMap<String, JSONObject>()
+        val refused = mutableListOf<String>()
+        val conflicted = mutableListOf<String>()
+        var shopRev = 0L
+        var pushCalls = 0
+        var failPush = false
+        val batches = mutableListOf<List<String>>()
+
+        private fun wire(type: String, id: String, data: JSONObject, rev: Long): JSONObject =
+            JSONObject(data.toString()).put("id", id).put("rev", rev).put("type", type)
+
+        override suspend fun login(baseUrl: String, email: String, password: String, deviceName: String): JSONObject =
+            FakeTransport().loginResult
+
+        override suspend fun push(baseUrl: String, token: String, mutations: JSONArray): JSONObject {
+            pushCalls += 1
+            if (pushDelayMs > 0) kotlinx.coroutines.delay(pushDelayMs)
+            if (failPush) throw RuntimeException("offline")
+            val results = JSONArray()
+            val ids = mutableListOf<String>()
+            for (i in 0 until mutations.length()) {
+                val m = mutations.getJSONObject(i)
+                val id = m.getString("id")
+                ids += id
+                val base = m.getLong("base_rev")
+                val type = m.getString("type")
+                // The real server refuses an entry whose customer is not there yet.
+                if (type == "entry") {
+                    val customerId = m.getJSONObject("data").optString("customer_id")
+                    if (!records.containsKey(customerId)) {
+                        refused += id
+                        results.put(
+                            JSONObject().put("id", id).put("status", "rejected")
+                                .put("error", "الزبون غير موجود").put("message", "الزبون غير موجود")
+                        )
+                        continue
+                    }
+                }
+                val existing = records[id]
+                when {
+                    existing == null -> {
+                        if (base > 0L) {
+                            conflicted += id
+                            results.put(JSONObject().put("id", id).put("status", "conflict").put("reason", "deleted_elsewhere"))
+                        } else {
+                            shopRev += 1
+                            val record = wire(type, id, m.getJSONObject("data"), shopRev)
+                            records[id] = record
+                            results.put(JSONObject().put("id", id).put("status", "applied").put("record", record))
+                        }
+                    }
+                    else -> {
+                        val same = existing.toString() == wire(type, id, m.getJSONObject("data"), existing.getLong("rev")).toString()
+                        when {
+                            same -> results.put(JSONObject().put("id", id).put("status", "applied").put("record", existing))
+                            base != existing.getLong("rev") -> {
+                                conflicted += id
+                                results.put(JSONObject().put("id", id).put("status", "conflict").put("reason", "stale_revision").put("record", existing))
+                            }
+                            else -> {
+                                shopRev += 1
+                                val record = wire(type, id, m.getJSONObject("data"), shopRev)
+                                records[id] = record
+                                results.put(JSONObject().put("id", id).put("status", "applied").put("record", record))
+                            }
+                        }
+                    }
+                }
+            }
+            batches += ids
+            return JSONObject().put("results", results)
+        }
+
+        override suspend fun pull(baseUrl: String, token: String, since: Long): JSONObject {
+            val customers = records.values.filter { it.getString("type") == "customer" && it.getLong("rev") > since }
+            val entries = records.values.filter { it.getString("type") == "entry" && it.getLong("rev") > since }
+            return pullResponse(rev = shopRev, shop = shopJson(shopRev), customers = customers, entries = entries)
+        }
+
+        override suspend fun logout(baseUrl: String, token: String) = Unit
+    }
+
     private fun newState(fake: FakeTransport): QaydState {
         val store = Store(dir)
         val state = QaydState(store, SyncStore(store.dir), fake)
@@ -99,10 +187,19 @@ class SyncStateTest {
     private fun applied(mutations: JSONArray, status: String = "applied"): JSONObject {
         val results = JSONArray()
         for (i in 0 until mutations.length()) {
+            val row = mutations.getJSONObject(i)
             results.put(
                 JSONObject().apply {
-                    put("id", mutations.getJSONObject(i).getString("id"))
+                    put("id", row.getString("id"))
                     put("status", status)
+                    // The real server answers with the record it wrote, revision included.
+                    put(
+                        "record",
+                        JSONObject(row.optJSONObject("data")?.toString() ?: "{}").apply {
+                            put("id", row.getString("id"))
+                            put("rev", (i + 1).toLong())
+                        }
+                    )
                 }
             )
         }
@@ -383,7 +480,7 @@ class SyncStateTest {
     }
 
     @Test
-    fun aRefusedMutationIsDroppedAloneAndTheRestOfTheBatchIsKept() = runBlocking {
+    fun aRefusedMutationIsKeptWithItsReasonAndTheRestStillLands() = runBlocking {
         val fake = FakeTransport()
         val state = newState(fake)
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
@@ -414,16 +511,21 @@ class SyncStateTest {
         fake.pullResponse = { pullResponse(rev = 3, shop = shopJson(3)) }
         state.syncNow(announce = false)
 
-        // The refused one left the queue; the other one did not and is not lost.
-        assertTrue(state.sync.pending.isEmpty())
-        assertEquals(2, state.entries.size + state.customers.size)
-        assertTrue(state.message.orEmpty().isNotEmpty())
+        // The customer went up. The refused entry is still on the phone, with the server's reason on
+        // it and a later moment to try again: a refusal is never a silent deletion.
+        assertEquals(1, state.sync.pending.size)
+        val kept = state.sync.pending.first()
+        assertEquals(entryId, kept.id)
+        assertNotNull(kept.problem)
+        assertTrue(state.syncProblem.orEmpty().isNotEmpty())
+        assertEquals(1, state.customers.size)
+        assertEquals(1, state.entries.size)
 
         // A whole-request 403 is a disabled account, not a refused mutation: the queue stays.
         state.updateCustomer(state.customer(customerId)!!.copy(name = "اسم جديد"))
         fake.pushError = SyncHttpException(403, "Forbidden")
         state.syncNow(announce = false)
-        assertEquals(1, state.sync.pending.size)
+        assertTrue(state.sync.pending.size >= 2)
         assertTrue(state.signedIn)
     }
 
@@ -995,6 +1097,183 @@ class SyncStateTest {
         state.backgroundSync?.join()
         assertTrue(state.sync.pending.isEmpty())
         assertEquals("تم الحفظ بنجاح", state.message)
+    }
+
+    // --------------------------------------------- more than one movement, offline and in a burst
+
+    // ---------------------------------------- a refused change is kept, and the lost debt comes back
+
+    @Test
+    fun aRefusedChangeStaysInTheQueueWithTheServersReason() = runBlocking {
+        val server = FaithfulServer()
+        val dir2 = java.nio.file.Files.createTempDirectory("qaydrefused").toFile()
+        val state = QaydState(Store(dir2), SyncStore(dir2), server)
+        state.load()
+        // The phone believes this customer is on the server (rev 1), but the server never got him:
+        // the debt that belongs to him is refused, and must not be thrown away.
+        val customer = Customer(id = "c-lost", name = "زبون ضايع", phone = "", notes = "", createdAt = 1L, accountNo = 1, rev = 1L)
+        val entry = Entry(id = "e-lost", customerId = "c-lost", kind = EntryKind.DEBT, amount = 6000L, currency = Currency.USD, date = "2026-12-28", note = "", createdAt = 2L, rev = 0L)
+        state.seedLedgerForTest(Ledger(customers = listOf(customer), entries = listOf(entry)))
+        state.seedSession("https://qayd.test", "صاحب المحل", "محل الهواتف", emptyList())
+        state.seedQueue(
+            listOf(
+                lb.kiral.qayd.data.PendingMutation(
+                    "entry", "upsert", "e-lost", 0L, lb.kiral.qayd.data.SyncLogic.entryPayload(entry), ""
+                )
+            )
+        )
+
+        state.autoSync().join()
+
+        val kept = state.sync.pending.firstOrNull { it.id == "e-lost" }
+        assertNotNull(kept)
+        assertEquals("الزبون غير موجود", kept!!.problem)
+        assertTrue(state.syncProblem.orEmpty().contains("الزبون غير موجود"))
+
+        state.seedQueue(
+            listOf(
+                lb.kiral.qayd.data.PendingMutation(
+                    "customer", "upsert", "c-lost", 0L, lb.kiral.qayd.data.SyncLogic.customerPayload(customer), ""
+                ),
+                lb.kiral.qayd.data.PendingMutation(
+                    "entry", "upsert", "e-lost", 0L, lb.kiral.qayd.data.SyncLogic.entryPayload(entry), ""
+                )
+            )
+        )
+        state.syncNow(announce = false)
+        kotlinx.coroutines.delay(1_400)
+        state.syncNow(announce = false)
+        assertTrue(state.sync.pending.isEmpty())
+        assertNotNull(server.records["e-lost"])
+        assertNull(state.syncProblem)
+        dir2.deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun aLocalRecordTheServerDoesNotHaveIsQueuedAndPushedAgain() = runBlocking {
+        val server = FaithfulServer()
+        val dir2 = java.nio.file.Files.createTempDirectory("qaydreconcile").toFile()
+        val state = QaydState(Store(dir2), SyncStore(dir2), server)
+        state.load()
+        assertTrue(state.addCustomer("سليم", "96170000013", ""))
+        val customerId = state.customers.first().id
+        assertTrue(state.saveEntry(customerId, EntryKind.DEBT, 6000L, Currency.USD, "2026-12-28", "الدين الضايع"))
+        state.seedSession("https://qayd.test", "صاحب المحل", "محل الهواتف", emptyList())
+        state.seedQueue(emptyList())
+        assertEquals(0, state.sync.pending.size)
+
+        state.autoSync().join()
+        waitForQueueToDrain(state, timeoutMs = 10_000L)
+
+        assertNotNull(server.records[customerId])
+        val onServer = server.records.values.filter { it.getString("type") == "entry" }
+        assertEquals(1, onServer.size)
+        assertTrue(state.sync.pending.isEmpty())
+        dir2.deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun theCustomerTheDebtAndThePaymentOfTodayAllReachTheServer() = runBlocking {
+        val server = FaithfulServer()
+        val dir2 = java.nio.file.Files.createTempDirectory("qaydtoday").toFile()
+        val state = QaydState(Store(dir2), SyncStore(dir2), server)
+        state.load()
+        assertTrue(state.addCustomer("كريم", "96170000014", ""))
+        val customerId = state.customers.first().id
+        assertTrue(state.saveEntry(customerId, EntryKind.DEBT, 60L, Currency.USD, "2026-12-28", "دين"))
+        assertTrue(state.saveEntry(customerId, EntryKind.PAYMENT, 15L, Currency.USD, "2026-12-28", "دفعة"))
+
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
+        waitForQueueToDrain(state, timeoutMs = 15_000L)
+
+        assertNotNull(server.records[customerId])
+        val entries = server.records.values.filter { it.getString("type") == "entry" }
+        assertEquals(2, entries.size)
+        assertEquals(75L, entries.sumOf { it.getLong("amount") })
+        assertTrue(server.refused.isEmpty())
+        assertTrue(server.conflicted.isEmpty())
+        assertTrue(state.sync.pending.isEmpty())
+        dir2.deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun fiveMovementsOnOneCustomerAllLandWhenTheNetworkComesBack() = runBlocking {
+        val server = FaithfulServer()
+        val dir2 = java.nio.file.Files.createTempDirectory("qaydfive").toFile()
+        val state = QaydState(Store(dir2), SyncStore(dir2), server)
+        state.load()
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
+
+        assertTrue(state.addCustomer("حسام", "96170000010", ""))
+        val customerId = state.customers.first().id
+        state.backgroundSync?.join()
+
+        // Five movements while the network is gone.
+        server.failPush = true
+        repeat(5) { i ->
+            assertTrue(
+                state.saveEntry(
+                    customerId,
+                    if (i % 2 == 0) EntryKind.DEBT else EntryKind.PAYMENT,
+                    1000L * (i + 1),
+                    Currency.USD,
+                    "2026-12-0${i + 1}",
+                    "حركة ${i + 1}"
+                )
+            )
+        }
+        val mine = state.entries.filter { it.customerId == customerId }
+        assertEquals(5, mine.size)
+        waitForQueueToDrain(state, timeoutMs = 1_500L)
+        assertTrue(state.sync.pending.size >= 5)
+
+        // The network comes back.
+        server.failPush = false
+        waitForQueueToDrain(state, timeoutMs = 30_000L)
+
+        assertTrue(state.sync.pending.isEmpty())
+        assertTrue(state.sync.conflicts.isEmpty())
+        assertTrue(server.refused.isEmpty())
+        assertTrue(server.conflicted.isEmpty())
+        val onServer = server.records.values.filter { it.getString("type") == "entry" }
+        assertEquals(5, onServer.size)
+        assertEquals(5, onServer.map { it.getString("id") }.toSet().size)
+        dir2.deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun twoMovementsOnTwoCustomersInOneBurstBothLand() = runBlocking {
+        val server = FaithfulServer(pushDelayMs = 300L)
+        val dir2 = java.nio.file.Files.createTempDirectory("qaydburst").toFile()
+        val state = QaydState(Store(dir2), SyncStore(dir2), server)
+        state.load()
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
+
+        assertTrue(state.addCustomer("وليد", "96170000011", ""))
+        assertTrue(state.addCustomer("نبيل", "96170000012", ""))
+        val first = state.customers.first { it.name == "وليد" }.id
+        val second = state.customers.first { it.name == "نبيل" }.id
+        state.saveEntry(first, EntryKind.DEBT, 5000L, Currency.USD, "2026-12-02", "")
+        // The second movement arrives while the first push is still on its way.
+        kotlinx.coroutines.delay(450)
+        state.saveEntry(second, EntryKind.DEBT, 7000L, Currency.USD, "2026-12-03", "")
+
+        waitForQueueToDrain(state, timeoutMs = 30_000L)
+        assertTrue(state.sync.pending.isEmpty())
+        assertTrue(state.sync.conflicts.isEmpty())
+        assertNull(state.syncProblem)
+        val entriesOnServer = server.records.values.filter { it.getString("type") == "entry" }
+        assertEquals(2, entriesOnServer.size)
+        assertTrue(server.conflicted.isEmpty())
+        dir2.deleteRecursively()
+        Unit
     }
 
     @Test

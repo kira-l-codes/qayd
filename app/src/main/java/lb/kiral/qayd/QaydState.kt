@@ -646,6 +646,11 @@ class QaydState(
         message = "رح تنعاد نسختك مع أول مزامنة"
     }
 
+    /** Puts a ledger in place without a file, for the tests that start from a known phone. */
+    internal fun seedLedgerForTest(ledger: Ledger) {
+        this.ledger = ledger
+    }
+
     /** Puts a queue in place without a network, for the screen tests. */
     internal fun seedQueue(queued: List<PendingMutation>) {
         sync = sync.copy(pending = queued)
@@ -711,9 +716,16 @@ class QaydState(
                 sync = sync.copy(pending = mine)
                 syncStore.save(sync)
             }
+            // Anything the app cannot prove the server has goes back in the queue before sending.
+            val reconciled = SyncLogic.reconcile(ledger, sync.pending, sync.shopId, sync.conflicts)
+            if (reconciled != sync.pending) {
+                sync = sync.copy(pending = reconciled)
+                syncStore.save(sync)
+            }
             while (sync.pending.isNotEmpty()) {
-                // A change that already failed waits its backoff; a fresh one goes at once.
-                val due = SyncLogic.readyToSend(sync.pending, System.currentTimeMillis())
+                // A change that already failed waits its backoff; a fresh one goes at once. Customers
+                // go before the movements that belong to them.
+                val due = SyncLogic.orderedForPush(SyncLogic.readyToSend(sync.pending, System.currentTimeMillis()))
                 if (due.isEmpty()) break
                 val batch = due.take(200)
                 inFlight = batch.map { it.id }.toSet()
@@ -727,10 +739,18 @@ class QaydState(
                 if (adopted != ledger && store.saveLedger(adopted)) ledger = adopted
                 // Only the mutations the server answered leave the queue: a refused one is dropped
                 // on its own and the rest of the batch still lands. An unanswered one stays.
-                val answered = SyncLogic.answeredIds(results)
+                // Only what the server took leaves the queue. A refused change stays, with the
+                // server's reason on it, and is tried again after its wait: a debt is never dropped
+                // because the server said no to it once.
+                val answered = SyncLogic.appliedIds(results) + SyncLogic.conflictIds(results)
+                val reasons = SyncLogic.refusedWithReasons(results)
                 inFlight = emptySet()
-                val remaining = sync.pending.filterNot { it.id in answered }
-                if (remaining.size == sync.pending.size) break
+                val remaining = SyncLogic.markRefused(
+                    sync.pending.filterNot { it.id in answered },
+                    reasons,
+                    System.currentTimeMillis()
+                )
+                if (remaining == sync.pending) break
                 sync = sync.copy(
                     pending = remaining,
                     conflicts = sync.conflicts + lost.filterNot { new -> sync.conflicts.any { it.type == new.type && it.id == new.id } }
@@ -798,6 +818,12 @@ class QaydState(
                 inFlight = emptySet()
                 message = failure
                 syncProblem = failure
+            } else {
+                // A change the server refused stays on screen until it is fixed or he dismisses it.
+                val stuck = sync.pending.firstOrNull { it.problem != null }
+                if (stuck != null) {
+                    syncProblem = "حركة ما وصلت للسيرفر: ${stuck.problem}"
+                }
             }
             scheduleRetry()
         }

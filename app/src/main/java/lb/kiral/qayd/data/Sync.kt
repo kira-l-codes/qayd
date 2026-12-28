@@ -210,6 +210,88 @@ object SyncLogic {
         rev = shop.optLong("rev", 0L)
     )
 
+    /**
+     * The queue in the order the server must see it: a customer before the movements that belong to
+     * him, so a movement is never refused because its customer had not been created yet.
+     */
+    fun orderedForPush(pending: List<PendingMutation>): List<PendingMutation> =
+        pending.filter { it.type != "entry" } + pending.filter { it.type == "entry" }
+
+    /** The mutations the server took: only these leave the queue. */
+    fun appliedIds(results: JSONArray): Set<String> {
+        val ids = LinkedHashSet<String>()
+        for (i in 0 until results.length()) {
+            val row = results.optJSONObject(i) ?: continue
+            if (row.optString("status") == "applied") ids += row.optString("id")
+        }
+        return ids
+    }
+
+    /** The mutations the server kept its own copy of: they leave the queue as a conflict, not a loss. */
+    fun conflictIds(results: JSONArray): Set<String> {
+        val ids = LinkedHashSet<String>()
+        for (i in 0 until results.length()) {
+            val row = results.optJSONObject(i) ?: continue
+            if (row.optString("status") == "conflict") ids += row.optString("id")
+        }
+        return ids
+    }
+
+    /** Why the server turned a mutation down, in its own words, per id. */
+    fun refusedWithReasons(results: JSONArray): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        for (i in 0 until results.length()) {
+            val row = results.optJSONObject(i) ?: continue
+            if (row.optString("status") != "rejected") continue
+            val id = row.optString("id")
+            if (id.isBlank()) continue
+            out[id] = row.optString("error").ifBlank { row.optString("message").ifBlank { "ما قبلها السيرفر" } }
+        }
+        return out
+    }
+
+    /**
+     * A refused change is never thrown away. It stays in the queue with the server's reason on it and
+     * a later moment to try again, so it can be fixed and sent, or shown to him until he decides.
+     */
+    fun markRefused(
+        pending: List<PendingMutation>,
+        reasons: Map<String, String>,
+        now: Long,
+        spread: Double = Math.random()
+    ): List<PendingMutation> = pending.map { m ->
+        val reason = reasons[m.id] ?: return@map m
+        val attempts = m.attempts + 1
+        m.copy(attempts = attempts, nextTryAt = now + backoffMs(attempts, spread), problem = reason)
+    }
+
+    /**
+     * Every record the app cannot prove the server has goes back into the queue. A record with no
+     * revision was never confirmed, so it is the phone's job to send it again rather than to hope it
+     * arrived. Nothing that is already queued is queued twice.
+     */
+    fun reconcile(
+        ledger: Ledger,
+        pending: List<PendingMutation>,
+        shopId: String,
+        conflicts: List<SyncConflict> = emptyList()
+    ): List<PendingMutation> {
+        val queued = pending.map { it.id }.toSet()
+        // A record the server already answered with its own copy is not missing: it is a conflict,
+        // and re-queueing it would fight the same battle every sync.
+        val kept = conflicts.map { it.id }.toSet()
+        var out = pending
+        for (c in ledger.customers) {
+            if (c.rev > 0L || c.id in queued || c.id in kept) continue
+            out = out + PendingMutation("customer", "upsert", c.id, 0L, customerPayload(c), shopId)
+        }
+        for (e in ledger.entries) {
+            if (e.rev > 0L || e.id in queued || e.id in kept) continue
+            out = out + PendingMutation("entry", "upsert", e.id, 0L, entryPayload(e), shopId)
+        }
+        return out
+    }
+
     /** The ids the server answered at all: those leave the queue, whether applied, kept, or refused. */
     fun answeredIds(results: JSONArray): Set<String> {
         val ids = LinkedHashSet<String>()
