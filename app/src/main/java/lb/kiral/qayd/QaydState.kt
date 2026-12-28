@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import lb.kiral.qayd.data.Backup
 import lb.kiral.qayd.data.PendingMutation
 import lb.kiral.qayd.data.Store
+import lb.kiral.qayd.data.SyncConflict
 import lb.kiral.qayd.data.SyncHttp
 import lb.kiral.qayd.data.SyncHttpException
 import lb.kiral.qayd.data.SyncLogic
@@ -530,6 +531,18 @@ class QaydState(
         )
         syncStore.save(sync)
         message = "رح تنعاد نسختك مع أول مزامنة"
+    }
+
+    /** Puts a session and its conflict list in place without a network, for the screen tests. */
+    internal fun seedSession(baseUrl: String, userName: String, shopName: String, conflicts: List<SyncConflict>) {
+        sync = sync.copy(
+            baseUrl = baseUrl,
+            token = "tok-screen",
+            userName = userName,
+            shopName = shopName,
+            conflicts = conflicts
+        )
+        syncStore.save(sync)
     }
 
     fun dismissConflict(index: Int) {
