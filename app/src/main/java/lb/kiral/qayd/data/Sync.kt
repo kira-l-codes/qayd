@@ -17,6 +17,18 @@ data class PendingMutation(
     val data: JSONObject? = null
 )
 
+/**
+ * A push the server refused because someone else wrote the record first: the phone keeps its own
+ * version here, next to the server's, so the owner can look at both and put his back on purpose.
+ */
+data class SyncConflict(
+    val type: String,          // customer | entry | shop
+    val id: String,
+    val local: JSONObject?,    // what the phone wanted to write
+    val server: JSONObject?,   // what the server holds instead
+    val at: Long = 0L
+)
+
 /** What the phone remembers about its server link. The ledger itself still lives in qayd.json. */
 data class SyncState(
     val baseUrl: String = DEFAULT_BASE_URL,
@@ -27,7 +39,11 @@ data class SyncState(
     val shopName: String = "",
     val lastRev: Long = 0L,
     val lastSyncAt: Long = 0L,
-    val pending: List<PendingMutation> = emptyList()
+    /** The shop's own revision the phone last applied its settings from, so an old page never wins. */
+    val shopRev: Long = 0L,
+    val pending: List<PendingMutation> = emptyList(),
+    /** Pushes the server answered with a conflict, kept until the owner re-applies or dismisses them. */
+    val conflicts: List<SyncConflict> = emptyList()
 ) {
     val signedIn: Boolean get() = token.isNotBlank()
     val isEmployee: Boolean get() = role == "employee"
@@ -37,11 +53,22 @@ data class SyncState(
     }
 }
 
+/** The settings a pull's `shop` block carries, with "no opinion" kept apart from "empty". */
+data class ShopFacts(
+    val name: String,
+    val categories: List<String>?,
+    val rate: Long?,
+    val rev: Long
+)
+
 /** The server calls the sync uses, kept behind an interface so tests need no network. */
 interface SyncTransport {
     suspend fun login(baseUrl: String, email: String, password: String, deviceName: String): JSONObject
     suspend fun pull(baseUrl: String, token: String, since: Long): JSONObject
     suspend fun push(baseUrl: String, token: String, mutations: JSONArray): JSONObject
+
+    /** Revokes this device's token on the server; the phone forgets the session either way. */
+    suspend fun logout(baseUrl: String, token: String) {}
 }
 
 /** A non-2xx answer from the server; [code] is 0 when the address itself is wrong. */
@@ -112,6 +139,91 @@ object SyncLogic {
         val rest = pending.filterNot { it.id == customerId || (it.type == "entry" && it.id in entryIds) }
         if (baseRev <= 0L) return rest
         return rest + PendingMutation("customer", "delete", customerId, baseRev, null)
+    }
+
+    /**
+     * The settings block of a pull. A missing or null rate means "keep the one I have"; an empty
+     * category list is a real value, because the owner may have deleted every category.
+     */
+    fun shopFacts(shop: JSONObject): ShopFacts = ShopFacts(
+        name = shop.optString("name", ""),
+        categories = shop.optJSONArray("categories")?.let { array ->
+            (0 until array.length()).mapNotNull { array.optString(it).trim().ifEmpty { null } }
+        },
+        rate = if (shop.has("rate_lbp_per_usd") && !shop.isNull("rate_lbp_per_usd")) shop.optLong("rate_lbp_per_usd", 0L) else null,
+        rev = shop.optLong("rev", 0L)
+    )
+
+    /** The ids the server answered at all: those leave the queue, whether applied, kept, or refused. */
+    fun answeredIds(results: JSONArray): Set<String> {
+        val ids = LinkedHashSet<String>()
+        for (i in 0 until results.length()) {
+            val row = results.optJSONObject(i) ?: continue
+            val id = row.optString("id")
+            if (id.isNotBlank()) ids += id
+        }
+        return ids
+    }
+
+    /** The mutations the server turned down on their own, so the rest of the batch still lands. */
+    fun refused(results: JSONArray): List<JSONObject> {
+        val out = ArrayList<JSONObject>()
+        for (i in 0 until results.length()) {
+            val row = results.optJSONObject(i) ?: continue
+            if (row.optString("status") == "rejected") out += row
+        }
+        return out
+    }
+
+    /** The losing versions of a push, one per conflict, with the record the server kept instead. */
+    fun conflictsFrom(batch: List<PendingMutation>, results: JSONArray, now: Long): List<SyncConflict> {
+        val out = ArrayList<SyncConflict>()
+        for (i in 0 until results.length()) {
+            val row = results.optJSONObject(i) ?: continue
+            if (row.optString("status") != "conflict") continue
+            val id = row.optString("id")
+            val sent = batch.firstOrNull { it.id == id } ?: continue
+            out += SyncConflict(
+                type = sent.type,
+                id = id,
+                local = sent.data,
+                server = row.optJSONObject("record"),
+                at = now
+            )
+        }
+        return out
+    }
+
+    /**
+     * Takes the server's answer for what it wrote: the new revision of every record the push
+     * touched, and the number the server gave a customer it had to renumber. Nothing waits for the
+     * next pull to learn either.
+     */
+    fun adoptPushResults(ledger: Ledger, batch: List<PendingMutation>, results: JSONArray): Ledger {
+        var customers = ledger.customers
+        var entries = ledger.entries
+        for (i in 0 until results.length()) {
+            val row = results.optJSONObject(i) ?: continue
+            // A conflict is the server's own record coming down on the next pull; adopting its
+            // revision here would make the phone's own copy win and the server's never land.
+            if (row.optString("status") != "applied") continue
+            val id = row.optString("id")
+            val record = row.optJSONObject("record") ?: continue
+            val sent = batch.firstOrNull { it.id == id } ?: continue
+            val rev = record.optLong("rev", 0L)
+            if (rev <= 0L) continue
+            when (sent.type) {
+                "customer" -> customers = customers.map {
+                    if (it.id != id) it
+                    else it.copy(
+                        rev = rev,
+                        accountNo = if (record.has("account_no")) record.optInt("account_no", it.accountNo) else it.accountNo
+                    )
+                }
+                "entry" -> entries = entries.map { if (it.id == id) it.copy(rev = rev) else it }
+            }
+        }
+        return Ledger(customers = customers, entries = entries)
     }
 
     fun mutationsArray(pending: List<PendingMutation>): JSONArray {

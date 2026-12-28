@@ -4,6 +4,7 @@ import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,10 +40,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import lb.kiral.qayd.Currency
+import lb.kiral.qayd.Money
+import lb.kiral.qayd.data.SyncConflict
+import org.json.JSONObject
 import lb.kiral.qayd.QaydState
 
 /**
@@ -182,4 +188,82 @@ private fun PasswordField(value: String, onValueChange: (String) -> Unit) {
             }
         }
     }
+}
+
+/**
+ * The edits the server turned down because someone else wrote the same record first: the owner's
+ * version is kept here, beside the server's, so nothing he typed is thrown away without him saying so.
+ */
+@Composable
+fun ConflictsSheet(state: QaydState, onDismiss: () -> Unit) {
+    val colors = Qayd.colors
+    OverlaySheet(title = "تعارض", onDismiss = onDismiss) {
+        Text(
+            "تعديلات صارت على جهاز تاني قبل ما يوصل تعديلك. السيرفر اعتمد نسخته، ونسختك محفوظة هون.",
+            style = Type.small,
+            color = colors.muted
+        )
+        Spacer(Modifier.height(10.dp))
+        if (state.sync.conflicts.isEmpty()) {
+            Text("ما في تعارض", style = Type.small, color = colors.faint)
+        }
+        state.sync.conflicts.forEachIndexed { index, conflict ->
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 10.dp)
+                    .testTag("conflict-$index")
+            ) {
+                Text(conflictTitle(conflict), style = Type.body.copy(fontWeight = FontWeight.Bold), color = colors.text)
+                Spacer(Modifier.height(4.dp))
+                Text("نسختك: " + conflictBody(conflict.local), style = Type.small, color = colors.muted)
+                Text("السيرفر: " + conflictBody(conflict.server), style = Type.small, color = colors.faint)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PillButton(
+                        text = "أعد إرسال نسختي",
+                        onClick = { state.reapplyConflict(index) },
+                        testTag = "conflict-reapply-$index"
+                    )
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { state.dismissConflict(index) }
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                            .testTag("conflict-dismiss-$index")
+                    ) {
+                        Text("تجاهل", style = Type.small, color = colors.faint)
+                    }
+                }
+            }
+            if (index != state.sync.conflicts.lastIndex) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline))
+            }
+        }
+    }
+}
+
+/** What the row is about, said the way the shop says it. */
+private fun conflictTitle(conflict: SyncConflict): String {
+    val name = conflict.local?.optString("name").orEmpty().ifBlank { conflict.server?.optString("name").orEmpty() }
+    return when (conflict.type) {
+        "customer" -> if (name.isBlank()) "زبون" else name
+        "entry" -> if (name.isBlank()) "حركة" else "حركة — $name"
+        else -> "إعدادات المحل"
+    }
+}
+
+/** The one line that tells the two versions apart: the name, the categories, or the amount. */
+private fun conflictBody(data: JSONObject?): String {
+    if (data == null) return "انحذف"
+    if (data.has("categories")) {
+        val count = data.optJSONArray("categories")?.length() ?: 0
+        val rate = if (data.isNull("rate_lbp_per_usd")) "بلا سعر" else data.optString("rate_lbp_per_usd") + " ل.ل"
+        return "$count فئة · $rate"
+    }
+    val name = data.optString("name")
+    if (name.isNotBlank()) return name
+    val amount = data.optLong("amount", 0L)
+    val currency = runCatching { Currency.valueOf(data.optString("currency", "USD")) }.getOrDefault(Currency.USD)
+    return if (amount > 0L) Money.display(amount, currency) else "—"
 }

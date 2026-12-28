@@ -109,6 +109,7 @@ class QaydState(
     var reportPeriod by mutableStateOf(ReportPeriod.MONTH)
     var showCategories by mutableStateOf(false)
     var showRate by mutableStateOf(false)
+    var showConflicts by mutableStateOf(false)
     var promiseSheetOpen by mutableStateOf(false)
 
     val customers: List<Customer> get() = ledger.customers
@@ -299,6 +300,7 @@ class QaydState(
         if (settings.categories.any { it == clean }) return false
         settings = settings.copy(categories = settings.categories + clean)
         store.saveSettings(settings)
+        queueShop()
         message = "أُضيفت الفئة"
         return true
     }
@@ -314,6 +316,7 @@ class QaydState(
         )
         store.saveSettings(settings)
         persist(ledger.copy(entries = ledger.entries.map { if (it.category == from) it.copy(category = clean) else it }))
+        queueShop()
         message = "حُفظت الفئة"
         return true
     }
@@ -325,6 +328,7 @@ class QaydState(
             lastCategory = if (settings.lastCategory == name) "" else settings.lastCategory
         )
         store.saveSettings(settings)
+        queueShop()
         message = "حُذفت الفئة"
     }
 
@@ -339,6 +343,7 @@ class QaydState(
     fun setRate(liraPerDollar: Long) {
         settings = settings.copy(rateLbpPerUsd = if (liraPerDollar > 0L) liraPerDollar else 0L)
         store.saveSettings(settings)
+        queueShop()
         message = if (settings.rateLbpPerUsd > 0L) "حُفظ سعر الصرف" else "أُزيل سعر الصرف"
     }
 
@@ -414,9 +419,23 @@ class QaydState(
     // ------------------------------------------------------------------ the server link
 
     private fun rememberPending(update: (List<PendingMutation>) -> List<PendingMutation>) {
-        if (!sync.signedIn) return
+        // Kept even with no session: an edit made while signed out is pushed on the first sync after
+        // the shop is linked again, instead of being undone by the next pull.
         sync = sync.copy(pending = update(sync.pending))
         syncStore.save(sync)
+    }
+
+    /**
+     * The categories and the rate are the shop's settings, not the phone's: a change here is a
+     * mutation like any other, so the dashboard and the other phones learn about it.
+     */
+    private fun queueShop() {
+        if (!sync.signedIn) return
+        val data = JSONObject().apply {
+            put("categories", JSONArray(settings.categories))
+            put("rate_lbp_per_usd", if (settings.rateLbpPerUsd > 0L) settings.rateLbpPerUsd else JSONObject.NULL)
+        }
+        queueUpsert("shop", "shop", sync.shopRev, data)
     }
 
     private fun queueUpsert(type: String, id: String, baseRev: Long, data: JSONObject) {
@@ -433,6 +452,11 @@ class QaydState(
      */
     suspend fun signIn(baseUrl: String, email: String, password: String, deviceName: String): Boolean {
         if (syncing) return false
+        // A password sent over a plain connection is a password given away on the way.
+        if (!baseUrl.trim().startsWith("https://", ignoreCase = true)) {
+            message = "لازم عنوان يبدأ بـ https:// — ما منبعت عنوان بلا تشفير"
+            return false
+        }
         syncing = true
         try {
             val response = transport.login(baseUrl, email, password, deviceName)
@@ -479,11 +503,39 @@ class QaydState(
     }
 
     /** Forgets the server session; the ledger stays on the phone untouched. */
-    fun signOut() {
-        val base = sync.baseUrl
-        sync = SyncState(baseUrl = base)
+    suspend fun signOut() {
+        val session = sync
+        // The token is revoked on the server first, so a device that is gone stops counting there.
+        if (session.signedIn) {
+            runCatching { transport.logout(session.baseUrl, session.token) }
+        }
+        sync = SyncState(
+            baseUrl = session.baseUrl,
+            shopRev = session.shopRev,
+            pending = session.pending,
+            conflicts = session.conflicts
+        )
         syncStore.save(sync)
         message = "تم تسجيل الخروج — البيانات بتضل على الهاتف"
+    }
+
+    /** Puts the owner's version back on top of the server's copy, at the revision it holds now. */
+    fun reapplyConflict(index: Int) {
+        val conflict = sync.conflicts.getOrNull(index) ?: return
+        val baseRev = conflict.server?.optLong("rev", 0L) ?: 0L
+        val data = conflict.local ?: JSONObject()
+        sync = sync.copy(
+            pending = SyncLogic.enqueueUpsert(sync.pending, conflict.type, conflict.id, baseRev, data),
+            conflicts = sync.conflicts.filterIndexed { i, _ -> i != index }
+        )
+        syncStore.save(sync)
+        message = "رح تنعاد نسختك مع أول مزامنة"
+    }
+
+    fun dismissConflict(index: Int) {
+        if (index !in sync.conflicts.indices) return
+        sync = sync.copy(conflicts = sync.conflicts.filterIndexed { i, _ -> i != index })
+        syncStore.save(sync)
     }
 
     /**
@@ -500,22 +552,27 @@ class QaydState(
         syncing = true
         var conflicts = 0
         var rejected = 0
+        var shopNotice = false
         var failure: String? = null
         try {
             while (sync.pending.isNotEmpty()) {
                 val batch = sync.pending.take(200)
                 val response = transport.push(sync.baseUrl, sync.token, SyncLogic.mutationsArray(batch))
                 val results = response.optJSONArray("results") ?: JSONArray()
-                for (i in 0 until results.length()) {
-                    val row = results.optJSONObject(i) ?: continue
-                    when (row.optString("status")) {
-                        "conflict" -> conflicts++
-                        "rejected" -> rejected++
-                    }
-                }
-                // Every sent mutation has an answer: applied, superseded by the server (conflict), or refused.
-                val sent = batch.map { it.id }.toSet()
-                sync = sync.copy(pending = sync.pending.filterNot { it.id in sent })
+                val lost = SyncLogic.conflictsFrom(batch, results, System.currentTimeMillis())
+                conflicts += lost.size
+                rejected += SyncLogic.refused(results).size
+                val adopted = SyncLogic.adoptPushResults(ledger, batch, results)
+                if (adopted != ledger && store.saveLedger(adopted)) ledger = adopted
+                // Only the mutations the server answered leave the queue: a refused one is dropped
+                // on its own and the rest of the batch still lands. An unanswered one stays.
+                val answered = SyncLogic.answeredIds(results)
+                val remaining = sync.pending.filterNot { it.id in answered }
+                if (remaining.size == sync.pending.size) break
+                sync = sync.copy(
+                    pending = remaining,
+                    conflicts = sync.conflicts + lost.filterNot { new -> sync.conflicts.any { it.type == new.type && it.id == new.id } }
+                )
                 syncStore.save(sync)
             }
 
@@ -533,7 +590,7 @@ class QaydState(
                         break
                     }
                 }
-                applyShop(pull.optJSONObject("shop"))
+                applyShop(pull.optJSONObject("shop"))?.let { shopNotice = true }
                 val hasMore = pull.optBoolean("has_more", false)
                 val next = pull.optLong("next_since", 0L)
                 if (hasMore && next > since) since = next else break
@@ -542,9 +599,10 @@ class QaydState(
             if (failure == null) {
                 sync = sync.copy(lastRev = latest, lastSyncAt = System.currentTimeMillis())
                 syncStore.save(sync)
-                if (announce || conflicts > 0 || rejected > 0) {
+                if (announce || conflicts > 0 || rejected > 0 || shopNotice) {
                     message = when {
-                        conflicts > 0 -> "في تعديل تعارض مع جهاز تاني — اعتمدنا نسخة السيرفر"
+                        shopNotice -> "تغيّرت إعدادات المحل من جهاز تاني"
+                        conflicts > 0 -> "في تعديل تعارض مع جهاز تاني — نسختك محفوظة بـ«تعارض»"
                         rejected > 0 -> "في حركة ما قبلها السيرفر"
                         else -> "تمت المزامنة"
                     }
@@ -553,14 +611,13 @@ class QaydState(
         } catch (e: SyncHttpException) {
             failure = when (e.code) {
                 401 -> "انتهت الجلسة — سجّل دخولك من جديد"
-                403 -> "هذا الإجراء متاح لصاحب المحل فقط"
+                403 -> "هذا الحساب موقوف — راجع صاحب المحل"
                 else -> e.message ?: "خطأ من السيرفر"
             }
-            if (e.code == 403) {
-                sync = sync.copy(pending = emptyList())
-                syncStore.save(sync)
-            } else if (e.code == 401) {
-                sync = sync.copy(token = "", pending = emptyList())
+            // A whole-request 403 is a disabled account, not a refused mutation: the queue stays,
+            // and a refused mutation is answered per mutation above.
+            if (e.code == 401) {
+                sync = sync.copy(token = "")
                 syncStore.save(sync)
             }
         } catch (e: Exception) {
@@ -571,28 +628,26 @@ class QaydState(
         }
     }
 
-    /** Shop settings come from the server: the categories he edits there and the rate he set. */
-    private fun applyShop(shop: JSONObject?) {
-        if (shop == null) return
-        val name = shop.optString("name", sync.shopName)
-        if (name.isNotBlank() && name != sync.shopName) {
-            sync = sync.copy(shopName = name)
-            syncStore.save(sync)
-        }
-        val categories = ArrayList<String>()
-        val array = shop.optJSONArray("categories") ?: JSONArray()
-        for (i in 0 until array.length()) {
-            val item = array.optString(i).trim()
-            if (item.isNotEmpty()) categories += item
-        }
-        val rate = shop.optLong("rate_lbp_per_usd", settings.rateLbpPerUsd)
-        if ((categories.isNotEmpty() && categories != settings.categories) || rate != settings.rateLbpPerUsd) {
-            settings = settings.copy(
-                categories = if (categories.isNotEmpty()) categories else settings.categories,
-                rateLbpPerUsd = rate
-            )
+    /**
+     * Shop settings come from the server: the categories he edits there and the rate he set. A page
+     * is applied only when it is newer than the one the phone already holds, so an old answer that
+     * arrives late never wins; a null rate keeps the phone's own, and an empty list is a real list.
+     * Returns true when something actually changed.
+     */
+    private fun applyShop(shop: JSONObject?): Boolean? {
+        if (shop == null) return null
+        val facts = SyncLogic.shopFacts(shop)
+        if (facts.rev <= sync.shopRev) return null
+        val nextCategories = facts.categories ?: settings.categories
+        val nextRate = facts.rate ?: settings.rateLbpPerUsd
+        val changed = nextCategories != settings.categories || nextRate != settings.rateLbpPerUsd
+        if (changed) {
+            settings = settings.copy(categories = nextCategories, rateLbpPerUsd = nextRate)
             store.saveSettings(settings)
         }
+        sync = sync.copy(shopRev = facts.rev, shopName = facts.name.ifBlank { sync.shopName })
+        syncStore.save(sync)
+        return if (changed) true else null
     }
 }
 

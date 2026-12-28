@@ -5,3 +5,5 @@ local.properties
 *.keystore
 keystore.properties
 .DS_Store
+.kotlin/
+build/
