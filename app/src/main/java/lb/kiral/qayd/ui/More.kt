@@ -38,7 +38,9 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Surface
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -82,6 +84,7 @@ import lb.kiral.qayd.Statement
  * The account of one customer as he would show it: every movement with its date, then what he took,
  * what he paid and what is left, each currency in its own block so the two can never be mixed.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatementScreen(state: QaydState, customerId: String) {
     val colors = Qayd.colors
@@ -95,7 +98,11 @@ fun StatementScreen(state: QaydState, customerId: String) {
     val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
-    Box(Modifier.fillMaxSize()) {
+    PullToRefreshBox(
+        isRefreshing = state.syncing,
+        onRefresh = { state.syncNowInBackground(announce = false) },
+        modifier = Modifier.fillMaxSize()
+    ) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().testTag("statement"),

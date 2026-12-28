@@ -58,7 +58,9 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -273,6 +275,7 @@ private fun openSearch(state: QaydState) {
 }
 
 /** الرئيسية: what the shop is owed, and what happened last. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeTab(state: QaydState) {
     val colors = Qayd.colors
@@ -384,6 +387,7 @@ private fun HomeTab(state: QaydState) {
 }
 
 /** الزبائن: the file of names, with the search in its header. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CustomersTab(state: QaydState) {
     val colors = Qayd.colors
@@ -451,6 +455,7 @@ private fun CustomersTab(state: QaydState) {
 }
 
 /** الديون: every movement in the shop, with the currency and the customer as filters. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DebtsTab(state: QaydState) {
     val colors = Qayd.colors
@@ -465,7 +470,11 @@ private fun DebtsTab(state: QaydState) {
     }
     val customerName = state.customerFilter?.let { state.customer(it)?.name }
 
-    Box(Modifier.fillMaxSize()) {
+    PullToRefreshBox(
+        isRefreshing = state.syncing,
+        onRefresh = { state.syncNowInBackground(announce = false) },
+        modifier = Modifier.fillMaxSize()
+    ) {
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -530,6 +539,7 @@ private fun DebtsTab(state: QaydState) {
 // --------------------------------------------------------------------------- one customer
 
 /** His card: what he owes in each currency, and every debt and payment in one line of dates. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CustomerScreen(state: QaydState, customerId: String) {
     val colors = Qayd.colors
@@ -545,7 +555,11 @@ fun CustomerScreen(state: QaydState, customerId: String) {
     val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
-    Box(Modifier.fillMaxSize()) {
+    PullToRefreshBox(
+        isRefreshing = state.syncing,
+        onRefresh = { state.syncNowInBackground(announce = false) },
+        modifier = Modifier.fillMaxSize()
+    ) {
         LazyColumn(
             state = listState,
             modifier = Modifier

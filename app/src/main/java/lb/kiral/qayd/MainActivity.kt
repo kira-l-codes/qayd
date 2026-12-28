@@ -54,6 +54,11 @@ class MainActivity : ComponentActivity() {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 state.autoSync()
+                state.startPolling()
+            }
+
+            override fun onStop(owner: LifecycleOwner) {
+                state.stopPolling()
             }
         })
         runCatching {
@@ -85,6 +90,11 @@ fun QaydApp(
 
         if (checkForUpdates) {
             LaunchedEffect(Unit) { state.refreshUpdate() }
+        }
+        // Every screen he opens asks the server what is new, through the same sync as everything
+        // else. The shell tests run without a server, so this rides the same flag as the update check.
+        LaunchedEffect(state.route, state.signedIn) {
+            if (checkForUpdates && state.signedIn) state.autoSync()
         }
         // The front door. On a fresh install, and on any launch with no stored session, the way in
         // is the whole screen: the shop behind it is not built at all, so nothing of it can be

@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -120,6 +121,30 @@ class QaydState(
         // was armed while the phone was offline is what made a return to the network feel stuck.
         clearBackoff()
         return syncNowInBackground(announce = false)
+    }
+
+    private var pollJob: Job? = null
+
+    /**
+     * While the app is on screen it asks the server what is new every 30 seconds: a change made on
+     * the dashboard should appear without him touching anything. Half a minute is short enough to
+     * feel live in a shop and long enough that a phone left open is not talking to the server
+     * constantly; each ask is one small request carrying a cursor. Nothing runs in the background.
+     */
+    fun startPolling() {
+        if (pollJob?.isActive == true) return
+        pollJob = work.launch {
+            while (isActive) {
+                delay(POLL_INTERVAL_MS)
+                syncNow(announce = false)
+            }
+        }
+    }
+
+    /** The app left the front: stop asking until it comes back. */
+    fun stopPolling() {
+        pollJob?.cancel()
+        pollJob = null
     }
 
     /** Drops the queue's next-try times so everything waiting is due now. */
@@ -638,6 +663,11 @@ class QaydState(
 
     /** Forgets the server session; the ledger stays on the phone untouched. */
     suspend fun signOut() {
+        stopPolling()
+        retryJob?.cancel()
+        retryJob = null
+        pushSoonJob?.cancel()
+        pushSoonJob = null
         val session = sync
         // The token is revoked on the server first, so a device that is gone stops counting there.
         if (session.signedIn) {
@@ -765,6 +795,9 @@ class QaydState(
                 // Only what the server took leaves the queue. A refused change stays, with the
                 // server's reason on it, and is tried again after its wait: a debt is never dropped
                 // because the server said no to it once.
+                // Signing out (or into another shop) while a request was in the air must not be
+                // undone by the answer that comes back afterwards.
+                if (sync.token != session.token) return
                 val answered = SyncLogic.appliedIds(results) + SyncLogic.conflictIds(results)
                 val reasons = SyncLogic.refusedWithReasons(results)
                 inFlight = emptySet()
@@ -801,6 +834,7 @@ class QaydState(
                 if (hasMore && next > since) since = next else break
             }
 
+            if (sync.token != session.token) return
             if (failure == null) {
                 failuresInARow = 0
                 sync = sync.copy(lastRev = latest, lastSyncAt = System.currentTimeMillis())
@@ -906,6 +940,9 @@ class QaydState(
 
 /** How long a burst of changes is left to settle before the queue is pushed. */
 private const val PUSH_DELAY_MS = 400L
+
+/** How often a phone with the app open asks the server for what is new. */
+private const val POLL_INTERVAL_MS = 30_000L
 
 /** How many failed tries before a change is worth telling him about. */
 private const val STUCK_ATTEMPTS = 3
