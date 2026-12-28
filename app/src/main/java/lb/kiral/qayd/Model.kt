@@ -56,14 +56,76 @@ data class Entry(
     val rev: Long = 0L
 )
 
+/** What a product is sold by: a piece on the shelf, or a service he performs. */
+enum class ProductUnit {
+    PIECE,
+    SERVICE;
+
+    /** The word the server uses. */
+    val wire: String get() = name.lowercase()
+
+    val titleAr: String get() = if (this == PIECE) "قطعة" else "خدمة"
+
+    companion object {
+        fun of(wire: String): ProductUnit = if (wire.equals("service", true)) SERVICE else PIECE
+    }
+}
+
+/**
+ * Something the shop sells. Prices and costs are integers in hundredths of their own currency, the
+ * same unit as an entry amount, so 489,500 LBP is stored as 48950000. A product is never destroyed:
+ * deleting it archives it, and archived false brings it back.
+ */
+data class Product(
+    val id: String,
+    val name: String,
+    val sku: String = "",
+    val barcode: String = "",
+    val unit: ProductUnit = ProductUnit.PIECE,
+    val category: String = "",
+    val priceUsd: Long = 0L,
+    val priceLbp: Long = 0L,
+    val costUsd: Long = 0L,
+    val costLbp: Long = 0L,
+    val trackStock: Boolean = false,
+    val archived: Boolean = false,
+    val createdAt: Long = 0L,
+    val rev: Long = 0L
+)
+
+/**
+ * A way to sell one product: a size, a colour, a repair job. Every product gets one default variant
+ * (name blank, no options) so there is always a row to price against; the word «الافتراضي» is the
+ * app's, not the server's. [options] is always a JSON object, "{}" when empty.
+ */
+data class Variant(
+    val id: String,
+    val productId: String,
+    val name: String = "",
+    val options: String = "{}",
+    val sku: String = "",
+    val barcode: String = "",
+    val priceUsd: Long? = null,
+    val priceLbp: Long? = null,
+    val costUsd: Long? = null,
+    val costLbp: Long? = null,
+    val isDefault: Boolean = false,
+    val createdAt: Long = 0L,
+    val rev: Long = 0L
+)
+
 data class Ledger(
     val customers: List<Customer> = emptyList(),
-    val entries: List<Entry> = emptyList()
+    val entries: List<Entry> = emptyList(),
+    val products: List<Product> = emptyList(),
+    val variants: List<Variant> = emptyList()
 ) {
     /** Newest customer first, which is the order the file is read in. */
     fun ordered(): Ledger = copy(
         customers = customers.sortedWith(compareByDescending<Customer> { it.createdAt }.thenBy { it.name }),
-        entries = entries.sortedWith(compareByDescending<Entry> { it.createdAt })
+        entries = entries.sortedWith(compareByDescending<Entry> { it.createdAt }),
+        products = products.sortedWith(compareBy<Product> { it.name }),
+        variants = variants.sortedWith(compareBy<Variant> { it.createdAt })
     )
 }
 

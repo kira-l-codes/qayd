@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Logout
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Upload
@@ -1163,6 +1164,16 @@ fun HomeMenuSheet(state: QaydState, onExport: () -> Unit, onImport: () -> Unit) 
     val colors = Qayd.colors
     val scope = rememberCoroutineScope()
     OverlaySheet(title = "قيد", onDismiss = { state.showMenu = false }) {
+        // What the shop sells: the shelf, before anything about the server.
+        SheetAction(
+            Icons.Rounded.Inventory2,
+            "المواد",
+            onClick = {
+                state.showMenu = false
+                state.route = Route.Products
+            },
+            value = "${state.products.count { !it.archived }} مادة"
+        )
         // The server link: who is signed in, a sync now, and the way in or out.
         if (state.signedIn) {
             Text(

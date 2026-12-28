@@ -5,6 +5,9 @@ import lb.kiral.qayd.Customer
 import lb.kiral.qayd.Entry
 import lb.kiral.qayd.EntryKind
 import lb.kiral.qayd.Ledger
+import lb.kiral.qayd.Product
+import lb.kiral.qayd.ProductUnit
+import lb.kiral.qayd.Variant
 import lb.kiral.qayd.Settings
 import org.json.JSONArray
 import org.json.JSONObject
@@ -54,7 +57,9 @@ class Store(val dir: File) {
         return runCatching {
             Ledger(
                 customers = customersFrom(root.optJSONArray("customers")),
-                entries = entriesFrom(root.optJSONArray("entries"))
+                entries = entriesFrom(root.optJSONArray("entries")),
+                products = productsFrom(root.optJSONArray("products")),
+                variants = variantsFrom(root.optJSONArray("variants"))
             ).ordered()
         }.getOrElse {
             damaged += ledgerFile.name
@@ -90,6 +95,12 @@ class Store(val dir: File) {
         for (entry in ledger.entries) entries.put(entryToJson(entry))
         root.put("customers", customers)
         root.put("entries", entries)
+        val products = JSONArray()
+        for (product in ledger.products) products.put(productToJson(product))
+        val variants = JSONArray()
+        for (variant in ledger.variants) variants.put(variantToJson(variant))
+        root.put("products", products)
+        root.put("variants", variants)
         return root.toString()
     }
 
@@ -132,6 +143,93 @@ class Store(val dir: File) {
         for (index in 0 until array.length()) {
             val name = array.optString(index).trim()
             if (name.isNotEmpty()) list += name
+        }
+        return list
+    }
+
+    private fun productToJson(p: Product): JSONObject = JSONObject().apply {
+        put("id", p.id)
+        put("name", p.name)
+        put("sku", p.sku)
+        put("barcode", p.barcode)
+        put("unit", p.unit.name)
+        put("category", p.category)
+        put("priceUsd", p.priceUsd)
+        put("priceLbp", p.priceLbp)
+        put("costUsd", p.costUsd)
+        put("costLbp", p.costLbp)
+        put("trackStock", p.trackStock)
+        put("archived", p.archived)
+        put("createdAt", p.createdAt)
+        put("rev", p.rev)
+    }
+
+    private fun variantToJson(v: Variant): JSONObject = JSONObject().apply {
+        put("id", v.id)
+        put("productId", v.productId)
+        put("name", v.name)
+        put("options", v.options)
+        put("sku", v.sku)
+        put("barcode", v.barcode)
+        v.priceUsd?.let { put("priceUsd", it) }
+        v.priceLbp?.let { put("priceLbp", it) }
+        v.costUsd?.let { put("costUsd", it) }
+        v.costLbp?.let { put("costLbp", it) }
+        put("isDefault", v.isDefault)
+        put("createdAt", v.createdAt)
+        put("rev", v.rev)
+    }
+
+    private fun productsFrom(array: JSONArray?): List<Product> {
+        if (array == null) return emptyList()
+        val list = ArrayList<Product>(array.length())
+        for (index in 0 until array.length()) {
+            val row = array.optJSONObject(index) ?: continue
+            val id = row.optString("id")
+            if (id.isBlank()) continue
+            list += Product(
+                id = id,
+                name = row.optString("name"),
+                sku = row.optString("sku"),
+                barcode = row.optString("barcode"),
+                unit = runCatching { ProductUnit.valueOf(row.optString("unit", ProductUnit.PIECE.name)) }.getOrDefault(ProductUnit.PIECE),
+                category = row.optString("category"),
+                priceUsd = row.optLong("priceUsd", 0L),
+                priceLbp = row.optLong("priceLbp", 0L),
+                costUsd = row.optLong("costUsd", 0L),
+                costLbp = row.optLong("costLbp", 0L),
+                trackStock = row.optBoolean("trackStock", false),
+                archived = row.optBoolean("archived", false),
+                createdAt = row.optLong("createdAt", 0L),
+                rev = row.optLong("rev", 0L)
+            )
+        }
+        return list
+    }
+
+    private fun variantsFrom(array: JSONArray?): List<Variant> {
+        if (array == null) return emptyList()
+        val list = ArrayList<Variant>(array.length())
+        for (index in 0 until array.length()) {
+            val row = array.optJSONObject(index) ?: continue
+            val id = row.optString("id")
+            val productId = row.optString("productId")
+            if (id.isBlank() || productId.isBlank()) continue
+            list += Variant(
+                id = id,
+                productId = productId,
+                name = row.optString("name"),
+                options = row.optString("options").ifBlank { "{}" },
+                sku = row.optString("sku"),
+                barcode = row.optString("barcode"),
+                priceUsd = if (row.has("priceUsd")) row.optLong("priceUsd") else null,
+                priceLbp = if (row.has("priceLbp")) row.optLong("priceLbp") else null,
+                costUsd = if (row.has("costUsd")) row.optLong("costUsd") else null,
+                costLbp = if (row.has("costLbp")) row.optLong("costLbp") else null,
+                isDefault = row.optBoolean("isDefault", false),
+                createdAt = row.optLong("createdAt", 0L),
+                rev = row.optLong("rev", 0L)
+            )
         }
         return list
     }

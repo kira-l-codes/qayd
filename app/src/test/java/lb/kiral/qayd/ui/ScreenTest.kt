@@ -121,6 +121,45 @@ class ScreenTest {
     }
 
     @Test
+    fun theShelfOfTheShop() {
+        val state = seeded()
+        state.saveProduct(
+            lb.kiral.qayd.Product(
+                id = "p1", name = "كيس رز ٥ كيلو", barcode = "6291041500213",
+                unit = lb.kiral.qayd.ProductUnit.PIECE, category = "مواد غذائية",
+                priceUsd = 550L, priceLbp = 48950000L, createdAt = 1L
+            )
+        )
+        state.saveProduct(
+            lb.kiral.qayd.Product(
+                id = "p2", name = "تصليح شاشة", unit = lb.kiral.qayd.ProductUnit.SERVICE,
+                category = "تصليح", priceUsd = 1500L, createdAt = 2L
+            )
+        )
+        state.saveProduct(
+            lb.kiral.qayd.Product(
+                id = "p3", name = "شاحن تايب سي", barcode = "6291041500999", category = "أجهزة",
+                priceUsd = 800L, priceLbp = 71200000L, createdAt = 3L
+            )
+        )
+        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { lb.kiral.qayd.ui.ProductsScreen(state) } } }
+        compose.waitForIdle()
+        compose.onNodeWithText("كيس رز", substring = true).assertExists()
+        compose.onNodeWithText("تصليح شاشة", substring = true).assertExists()
+        shot("68-products")
+    }
+
+    @Test
+    fun addingAProduct() {
+        val state = seeded()
+        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { lb.kiral.qayd.ui.ProductFormScreen(state, null) } } }
+        compose.waitForIdle()
+        compose.onNodeWithTag("product-name").assertExists()
+        compose.onNodeWithTag("product-save").assertExists()
+        shot("69-product-form")
+    }
+
+    @Test
     fun theHomePlace() {
         val state = seeded()
         compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { HomeShell(state) } } }

@@ -3,6 +3,9 @@ package lb.kiral.qayd.data
 import lb.kiral.qayd.Currency
 import lb.kiral.qayd.Customer
 import lb.kiral.qayd.Entry
+import lb.kiral.qayd.Product
+import lb.kiral.qayd.ProductUnit
+import lb.kiral.qayd.Variant
 import lb.kiral.qayd.EntryKind
 import lb.kiral.qayd.Ledger
 import org.json.JSONArray
@@ -50,6 +53,8 @@ data class SyncState(
     val shopName: String = "",
     /** The shop this phone is linked to. The local ledger belongs to this id and to no other. */
     val shopId: String = "",
+    /** The shop's own switch for the variant control: a display choice, never a data rule. */
+    val variantsEnabled: Boolean = false,
     val lastRev: Long = 0L,
     val lastSyncAt: Long = 0L,
     /** The shop's own revision the phone last applied its settings from, so an old page never wins. */
@@ -71,7 +76,8 @@ data class ShopFacts(
     val name: String,
     val categories: List<String>?,
     val rate: Long?,
-    val rev: Long
+    val rev: Long,
+    val variantsEnabled: Boolean = false
 )
 
 /** The server calls the sync uses, kept behind an interface so tests need no network. */
@@ -127,6 +133,33 @@ object SyncLogic {
         } else {
             m
         }
+    }
+
+    fun productPayload(p: Product): JSONObject = JSONObject().apply {
+        put("name", p.name.take(120))
+        put("sku", p.sku.take(64))
+        put("barcode", p.barcode.take(64))
+        put("unit", p.unit.wire)
+        put("category", p.category.take(64))
+        put("price_usd", p.priceUsd)
+        put("price_lbp", p.priceLbp)
+        put("cost_usd", p.costUsd)
+        put("cost_lbp", p.costLbp)
+        put("track_stock", p.trackStock)
+        put("archived", p.archived)
+    }
+
+    fun variantPayload(v: Variant): JSONObject = JSONObject().apply {
+        put("product_id", v.productId)
+        put("name", v.name.take(80))
+        // Always an object, never an array: the server was fixed for this and will not take [].
+        put("options", runCatching { JSONObject(v.options.ifBlank { "{}" }) }.getOrDefault(JSONObject()))
+        put("sku", v.sku.take(64))
+        put("barcode", v.barcode.take(64))
+        put("price_usd", v.priceUsd ?: JSONObject.NULL)
+        put("price_lbp", v.priceLbp ?: JSONObject.NULL)
+        put("cost_usd", v.costUsd ?: JSONObject.NULL)
+        put("cost_lbp", v.costLbp ?: JSONObject.NULL)
     }
 
     fun customerPayload(c: Customer): JSONObject = JSONObject().apply {
@@ -208,7 +241,8 @@ object SyncLogic {
             (0 until array.length()).mapNotNull { array.optString(it).trim().ifEmpty { null } }
         },
         rate = if (shop.has("rate_lbp_per_usd") && !shop.isNull("rate_lbp_per_usd")) shop.optLong("rate_lbp_per_usd", 0L) else null,
-        rev = shop.optLong("rev", 0L)
+        rev = shop.optLong("rev", 0L),
+        variantsEnabled = shop.optBoolean("variants_enabled", false)
     )
 
     /**
@@ -230,8 +264,18 @@ object SyncLogic {
      * The queue in the order the server must see it: a customer before the movements that belong to
      * him, so a movement is never refused because its customer had not been created yet.
      */
-    fun orderedForPush(pending: List<PendingMutation>): List<PendingMutation> =
-        pending.filter { it.type != "entry" } + pending.filter { it.type == "entry" }
+    fun orderedForPush(pending: List<PendingMutation>): List<PendingMutation> {
+        val first = pending.filter { it.type == "shop" || it.type == "customer" || it.type == "product" }
+        val then = pending.filter { it.type == "entry" || it.type == "variant" }
+        return first + then
+    }
+
+    /** Which record a mutation depends on: a movement needs its customer, a variant its product. */
+    fun parentOf(m: PendingMutation): String? = when (m.type) {
+        "entry" -> m.data?.optString("customer_id").orEmpty().ifBlank { null }
+        "variant" -> m.data?.optString("product_id").orEmpty().ifBlank { null }
+        else -> null
+    }
 
     /** The mutations the server took: only these leave the queue. */
     fun appliedIds(results: JSONArray): Set<String> {
@@ -305,6 +349,14 @@ object SyncLogic {
             if (e.rev > 0L || e.id in queued || e.id in kept) continue
             out = out + PendingMutation("entry", "upsert", e.id, 0L, entryPayload(e), shopId)
         }
+        for (p in ledger.products) {
+            if (p.rev > 0L || p.id in queued || p.id in kept) continue
+            out = out + PendingMutation("product", "upsert", p.id, 0L, productPayload(p), shopId)
+        }
+        for (v in ledger.variants) {
+            if (v.rev > 0L || v.id in queued || v.id in kept) continue
+            out = out + PendingMutation("variant", "upsert", v.id, 0L, variantPayload(v), shopId)
+        }
         return out
     }
 
@@ -356,6 +408,8 @@ object SyncLogic {
     fun adoptPushResults(ledger: Ledger, batch: List<PendingMutation>, results: JSONArray): Ledger {
         var customers = ledger.customers
         var entries = ledger.entries
+        var products = ledger.products
+        var variants = ledger.variants
         for (i in 0 until results.length()) {
             val row = results.optJSONObject(i) ?: continue
             // A conflict is the server's own record coming down on the next pull; adopting its
@@ -375,9 +429,11 @@ object SyncLogic {
                     )
                 }
                 "entry" -> entries = entries.map { if (it.id == id) it.copy(rev = rev) else it }
+                "product" -> products = products.map { if (it.id == id) it.copy(rev = rev) else it }
+                "variant" -> variants = variants.map { if (it.id == id) it.copy(rev = rev) else it }
             }
         }
-        return Ledger(customers = customers, entries = entries)
+        return Ledger(customers = customers, entries = entries, products = products, variants = variants)
     }
 
     fun mutationsArray(pending: List<PendingMutation>): JSONArray {
@@ -460,7 +516,72 @@ object SyncLogic {
             if (index >= 0) entries[index] = entry else entries.add(entry)
         }
 
-        return Ledger(customers = customers, entries = entries).ordered()
+        val products = ledger.products.toMutableList()
+        val remoteProducts = pull.optJSONArray("products") ?: JSONArray()
+        for (i in 0 until remoteProducts.length()) {
+            val row = remoteProducts.optJSONObject(i) ?: continue
+            val id = row.optString("id")
+            if (id.isBlank()) continue
+            if (row.optBoolean("deleted", false)) {
+                products.removeAll { it.id == id }
+                continue
+            }
+            val rev = row.optLong("rev", 0L)
+            val index = products.indexOfFirst { it.id == id }
+            if (index >= 0 && products[index].rev >= rev) continue
+            val createdAt = if (index >= 0) products[index].createdAt else now
+            val product = Product(
+                id = id,
+                name = row.optString("name"),
+                sku = row.optString("sku"),
+                barcode = row.optString("barcode"),
+                unit = ProductUnit.of(row.optString("unit", "piece")),
+                category = row.optString("category"),
+                priceUsd = row.optLong("price_usd", 0L),
+                priceLbp = row.optLong("price_lbp", 0L),
+                costUsd = row.optLong("cost_usd", 0L),
+                costLbp = row.optLong("cost_lbp", 0L),
+                trackStock = row.optBoolean("track_stock", false),
+                archived = row.optBoolean("archived", false),
+                createdAt = createdAt,
+                rev = rev
+            )
+            if (index >= 0) products[index] = product else products.add(product)
+        }
+
+        val variants = ledger.variants.toMutableList()
+        val remoteVariants = pull.optJSONArray("variants") ?: JSONArray()
+        for (i in 0 until remoteVariants.length()) {
+            val row = remoteVariants.optJSONObject(i) ?: continue
+            val id = row.optString("id")
+            if (id.isBlank()) continue
+            if (row.optBoolean("deleted", false)) {
+                variants.removeAll { it.id == id }
+                continue
+            }
+            val rev = row.optLong("rev", 0L)
+            val index = variants.indexOfFirst { it.id == id }
+            if (index >= 0 && variants[index].rev >= rev) continue
+            val createdAt = if (index >= 0) variants[index].createdAt else now
+            val variant = Variant(
+                id = id,
+                productId = row.optString("product_id"),
+                name = row.optString("name"),
+                options = row.optJSONObject("options")?.toString() ?: "{}",
+                sku = row.optString("sku"),
+                barcode = row.optString("barcode"),
+                priceUsd = if (row.has("price_usd") && !row.isNull("price_usd")) row.optLong("price_usd") else null,
+                priceLbp = if (row.has("price_lbp") && !row.isNull("price_lbp")) row.optLong("price_lbp") else null,
+                costUsd = if (row.has("cost_usd") && !row.isNull("cost_usd")) row.optLong("cost_usd") else null,
+                costLbp = if (row.has("cost_lbp") && !row.isNull("cost_lbp")) row.optLong("cost_lbp") else null,
+                isDefault = row.optBoolean("is_default", false),
+                createdAt = createdAt,
+                rev = rev
+            )
+            if (index >= 0) variants[index] = variant else variants.add(variant)
+        }
+
+        return Ledger(customers = customers, entries = entries, products = products, variants = variants).ordered()
     }
 }
 

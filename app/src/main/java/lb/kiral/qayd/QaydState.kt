@@ -62,6 +62,14 @@ sealed interface Route {
         override val depth: Int get() = 2
     }
 
+    /** What the shop sells, reachable from the menu. */
+    data object Products : Route {
+        override val depth: Int get() = 1
+    }
+
+    data class ProductForm(val id: String? = null) : Route {
+        override val depth: Int get() = 2
+    }
 }
 
 /**
@@ -217,6 +225,86 @@ class QaydState(
 
     val customers: List<Customer> get() = ledger.customers
     val entries: List<Entry> get() = ledger.entries
+    val products: List<Product> get() = ledger.products
+    val variants: List<Variant> get() = ledger.variants
+
+    /** The shop's switch for the variant control: a display choice, never a data rule. */
+    val variantsEnabled: Boolean get() = sync.variantsEnabled
+
+    fun product(id: String): Product? = ledger.products.firstOrNull { it.id == id }
+    fun variantsOf(productId: String): List<Variant> = ledger.variants.filter { it.productId == productId }
+
+    /**
+     * Writes a product on the phone and queues it, exactly like a customer. Prices are integers in
+     * hundredths of their own currency; a product needs a name and at least one price. A barcode the
+     * shop already uses is refused here, in his words, instead of being refused by the server later.
+     */
+    fun saveProduct(product: Product): Boolean {
+        val clean = product.copy(
+            name = product.name.trim().take(120),
+            sku = product.sku.trim().take(64),
+            barcode = product.barcode.trim().take(64),
+            category = product.category.trim().take(64),
+            priceUsd = product.priceUsd.coerceAtLeast(0L),
+            priceLbp = product.priceLbp.coerceAtLeast(0L),
+            costUsd = product.costUsd.coerceAtLeast(0L),
+            costLbp = product.costLbp.coerceAtLeast(0L)
+        )
+        if (clean.name.isEmpty()) {
+            message = "اسم المادة مطلوب"
+            return false
+        }
+        if (clean.priceUsd <= 0L && clean.priceLbp <= 0L) {
+            message = "حط سعر بالدولار أو بالليرة"
+            return false
+        }
+        if (clean.barcode.isNotEmpty() && barcodeTaken(clean.barcode, clean.id)) {
+            message = "الباركود مستعمل بمادة تانية"
+            return false
+        }
+        val existing = product(clean.id)
+        val saved = clean.copy(createdAt = existing?.createdAt ?: System.currentTimeMillis(), rev = existing?.rev ?: 0L)
+        persist(
+            ledger.copy(
+                products = ledger.products.filterNot { it.id == saved.id } + saved
+            )
+        )
+        queueUpsert("product", saved.id, saved.rev, SyncLogic.productPayload(saved))
+        return true
+    }
+
+    /** A product is never destroyed: archiving it hides it, and un-archiving brings it back. */
+    fun archiveProduct(id: String, archived: Boolean) {
+        val existing = product(id) ?: return
+        val saved = existing.copy(archived = archived)
+        persist(ledger.copy(products = ledger.products.map { if (it.id == id) saved else it }))
+        queueUpsert("product", id, saved.rev, SyncLogic.productPayload(saved))
+    }
+
+    fun saveVariant(variant: Variant): Boolean {
+        val clean = variant.copy(name = variant.name.trim().take(80))
+        if (clean.barcode.isNotEmpty() && barcodeTaken(clean.barcode, clean.id)) {
+            message = "الباركود مستعمل بمادة تانية"
+            return false
+        }
+        val existing = ledger.variants.firstOrNull { it.id == clean.id }
+        val saved = clean.copy(createdAt = existing?.createdAt ?: System.currentTimeMillis(), rev = existing?.rev ?: 0L)
+        persist(ledger.copy(variants = ledger.variants.filterNot { it.id == saved.id } + saved))
+        queueUpsert("variant", saved.id, saved.rev, SyncLogic.variantPayload(saved))
+        return true
+    }
+
+    /** The default variant cannot be deleted; the server says so too, so the app never offers it. */
+    fun deleteVariant(id: String) {
+        val doomed = ledger.variants.firstOrNull { it.id == id } ?: return
+        if (doomed.isDefault) return
+        persist(ledger.copy(variants = ledger.variants.filterNot { it.id == id }))
+        queueDelete("variant", id, doomed.rev)
+    }
+
+    private fun barcodeTaken(barcode: String, exceptId: String): Boolean =
+        ledger.products.any { it.barcode == barcode && it.id != exceptId } ||
+            ledger.variants.any { it.barcode == barcode && it.id != exceptId }
 
     fun load() {
         ledger = store.loadLedger()
@@ -240,6 +328,8 @@ class QaydState(
             is Route.Home -> Route.Home
             is Route.Customer -> Route.Home
             is Route.Statement -> Route.Customer(current.customerId)
+            is Route.Products -> Route.Home
+            is Route.ProductForm -> Route.Products
             is Route.Form -> when (current.origin) {
                 EntryOrigin.CUSTOMER -> Route.Customer(current.customerId)
                 EntryOrigin.DEBTS -> {
@@ -931,7 +1021,11 @@ class QaydState(
             settings = settings.copy(categories = nextCategories, rateLbpPerUsd = nextRate)
             store.saveSettings(settings)
         }
-        sync = sync.copy(shopRev = facts.rev, shopName = facts.name.ifBlank { sync.shopName })
+        sync = sync.copy(
+            shopRev = facts.rev,
+            shopName = facts.name.ifBlank { sync.shopName },
+            variantsEnabled = facts.variantsEnabled
+        )
         syncStore.save(sync)
         return if (changed) true else null
     }
