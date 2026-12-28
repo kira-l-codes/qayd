@@ -84,9 +84,12 @@ class SyncStateTest {
      */
     private suspend fun waitForQueueToDrain(state: QaydState, timeoutMs: Long = 20_000L) {
         val deadline = System.currentTimeMillis() + timeoutMs
-        while (state.sync.pending.isNotEmpty() && System.currentTimeMillis() < deadline) {
+        // The queue emptying and the sync finishing are two different moments; the message is
+        // written by the one that finishes, so wait for both.
+        while ((state.sync.pending.isNotEmpty() || state.syncing) && System.currentTimeMillis() < deadline) {
             kotlinx.coroutines.delay(100)
         }
+        kotlinx.coroutines.delay(200)
     }
 
     /**
