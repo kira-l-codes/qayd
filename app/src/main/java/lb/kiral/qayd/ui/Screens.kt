@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.Insights
@@ -225,6 +226,10 @@ fun HomeShell(state: QaydState) {
 
     if (state.showConflicts) {
         ConflictsSheet(state, onDismiss = { state.showConflicts = false })
+    }
+
+    if (state.showServer) {
+        ServerSheet(state, onDismiss = { state.showServer = false })
     }
 
     if (state.showMenu) {
@@ -1206,6 +1211,15 @@ fun HomeMenuSheet(state: QaydState, onExport: () -> Unit, onImport: () -> Unit) 
                 value = if (state.settings.rateLbpPerUsd > 0L) Money.group(state.settings.rateLbpPerUsd.toString()) + " ل.ل" else "لم يُحدَّد"
             )
         }
+        SheetAction(
+            Icons.Rounded.Cloud,
+            "عنوان السيرفر",
+            onClick = {
+                state.showMenu = false
+                state.showServer = true
+            },
+            value = state.serverUrl.removePrefix("https://")
+        )
         SheetAction(Icons.Rounded.Refresh, "التحقق من التحديث", onClick = {
             scope.launch {
                 state.refreshUpdate()

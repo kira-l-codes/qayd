@@ -104,7 +104,8 @@ class Store(val dir: File) {
             dismissedUpdate = root.optString("dismissedUpdate", ""),
             categories = categoriesFrom(root.optJSONArray("categories")),
             lastCategory = root.optString("lastCategory", ""),
-            rateLbpPerUsd = root.optLong("rateLbpPerUsd", 0L)
+            rateLbpPerUsd = root.optLong("rateLbpPerUsd", 0L),
+            serverUrl = root.optString("serverUrl", Settings().serverUrl).ifBlank { Settings().serverUrl }
         )
     }
 
@@ -118,6 +119,7 @@ class Store(val dir: File) {
         root.put("categories", categories)
         root.put("lastCategory", settings.lastCategory)
         root.put("rateLbpPerUsd", settings.rateLbpPerUsd)
+        root.put("serverUrl", settings.serverUrl)
         return writeText(settingsFile, root.toString())
     }
 

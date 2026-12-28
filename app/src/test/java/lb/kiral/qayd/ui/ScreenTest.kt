@@ -21,6 +21,7 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -249,7 +250,7 @@ class ScreenTest {
     @Test
     fun aNewCustomerIsWrittenAndShown() {
         val state = seeded()
-        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false, requireSession = false) } }
         val before = state.customers.size
         compose.onNodeWithTag("nav-customers").performClick()
         compose.onNodeWithTag("fab-new-customer").performClick()
@@ -265,7 +266,7 @@ class ScreenTest {
     @Test
     fun aDebtIsAddedFromTheKeypadAndShowsInHisBalance() {
         val state = seeded()
-        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false, requireSession = false) } }
         compose.onNodeWithTag("nav-customers").performClick()
         compose.onNodeWithText("سامي ناصر", substring = true).performClick()
         compose.onNodeWithTag("add-debt").performClick()
@@ -285,7 +286,7 @@ class ScreenTest {
     fun aPaymentBringsTheBalanceDown() {
         val state = seeded()
         val ali = state.customers.first { it.name == "علي حسن" }.id
-        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false, requireSession = false) } }
         compose.onNodeWithTag("nav-customers").performClick()
         compose.onNodeWithText("علي حسن", substring = true).performClick()
         compose.onNodeWithTag("add-payment").performClick()
@@ -301,7 +302,7 @@ class ScreenTest {
     @Test
     fun theSheetsHeTypesIntoStayAboveTheKeyboard() {
         val state = seeded(extra = 6)
-        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false, requireSession = false) } }
         // Whose debt this is: a search field over a list that has to scroll in the space left.
         compose.onNodeWithTag("nav-debts").performClick()
         compose.onNodeWithTag("fab-add-debt").performClick()
@@ -322,7 +323,7 @@ class ScreenTest {
     @Test
     fun aDebtAddedFromTheDebtsPlaceLandsInTheList() {
         val state = seeded()
-        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false, requireSession = false) } }
         compose.onNodeWithTag("nav-debts").performClick()
         compose.onNodeWithTag("fab-add-debt").performClick()
         compose.onNodeWithText("سامي ناصر", substring = true).performClick()
@@ -345,7 +346,7 @@ class ScreenTest {
         state.entries.firstOrNull { it.customerId == ahmed && it.kind == EntryKind.DEBT }?.let { first ->
             state.saveEntry(ahmed, EntryKind.DEBT, first.amount, first.currency, first.date, first.note, first.id, category = "أجهزة")
         }
-        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false, requireSession = false) } }
         compose.onNodeWithTag("nav-customers").performClick()
         compose.onNodeWithText("أحمد صبّاح", substring = true).performClick()
         compose.onNodeWithTag("open-statement").performClick()
@@ -366,7 +367,7 @@ class ScreenTest {
         val ahmed = state.customers.first { it.name == "أحمد صبّاح" }.id
         state.setPromise(ahmed, "2026-12-10")
         assertEquals("2026-12-10", state.customers.first { it.id == ahmed }.promiseDate)
-        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false, requireSession = false) } }
         compose.onNodeWithTag("overdue-card").assertExists()
         compose.onNodeWithText("وعود متأخرة", substring = true).assertExists()
         shot("23-home-overdue-dark")
@@ -383,7 +384,7 @@ class ScreenTest {
     fun aCategoryIsChosenForADebt() {
         val state = seeded()
         val sami = state.customers.first { it.name == "سامي ناصر" }.id
-        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false, requireSession = false) } }
         compose.onNodeWithTag("nav-customers").performClick()
         compose.onNodeWithText("سامي ناصر", substring = true).performClick()
         compose.onNodeWithTag("add-debt").performClick()
@@ -406,7 +407,7 @@ class ScreenTest {
         state.saveEntry(ahmed, EntryKind.DEBT, 20_000L, Currency.USD, "2026-12-10", "شاحن", category = "أجهزة")
         state.saveEntry(ali, EntryKind.DEBT, 12_000L, Currency.USD, "2026-12-21", "", category = "قطع")
         state.tab = Tab.REPORTS
-        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false, requireSession = false) } }
         compose.waitForIdle()
         compose.onNodeWithTag("reports").assertExists()
         compose.onNodeWithTag("report-summary").assertExists()
@@ -436,7 +437,7 @@ class ScreenTest {
         state.saveEntry(ahmed, EntryKind.DEBT, 30_000L, Currency.USD, "2026-12-02", "بضاعة", category = "أجهزة")
         state.tab = Tab.REPORTS
         state.theme = ThemeMode.LIGHT
-        compose.setContent { QaydTheme(ThemeMode.LIGHT) { QaydApp(state, checkForUpdates = false) } }
+        compose.setContent { QaydTheme(ThemeMode.LIGHT) { QaydApp(state, checkForUpdates = false, requireSession = false) } }
         shot("28-reports-light")
         compose.runOnIdle { state.theme = ThemeMode.OLED }
         shot("29-reports-oled")
@@ -445,7 +446,7 @@ class ScreenTest {
     @Test
     fun theFourthPlaceIsOnTheBar() {
         val state = seeded()
-        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false, requireSession = false) } }
         compose.onNodeWithTag("nav-reports").assertExists()
         compose.onNodeWithTag("nav-reports").performClick()
         compose.waitForIdle()
@@ -457,7 +458,7 @@ class ScreenTest {
     fun aMovementRowShowsItsCategory() {
         val state = seeded()
         val ahmed = state.customers.first { it.name == "أحمد صبّاح" }.id
-        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false, requireSession = false) } }
         compose.onNodeWithTag("nav-customers").performClick()
         compose.onNodeWithText("أحمد صبّاح", substring = true).performClick()
         compose.onNodeWithTag("add-debt").performClick()
@@ -493,7 +494,7 @@ class ScreenTest {
     @Test
     fun searchFromTheTopFindsByPhone() {
         val state = seeded()
-        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false, requireSession = false) } }
         compose.onNodeWithContentDescription("بحث").performClick()
         compose.waitForIdle()
         assertEquals(Tab.CUSTOMERS, state.tab)
@@ -576,7 +577,7 @@ class ScreenTest {
     @Test
     fun theRateIsSetFromSettingsAndShowsAsOneQuietLine() {
         val state = seeded()
-        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false, requireSession = false) } }
         compose.onNodeWithTag("approx-total").assertDoesNotExist()
         compose.onNodeWithContentDescription("المزيد").performClick()
         compose.onNodeWithText("سعر صرف الدولار", substring = true).performClick()
@@ -719,7 +720,7 @@ class ScreenTest {
     @Test
     fun theKeypadTicksLikeEveryOtherButton() {
         val state = seeded()
-        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false, requireSession = false) } }
         compose.onNodeWithTag("nav-customers").performClick()
         compose.onNodeWithText("سامي ناصر", substring = true).performClick()
         compose.onNodeWithTag("add-debt").performClick()
@@ -738,7 +739,7 @@ class ScreenTest {
         state.setRate(89_500L)
         state.theme = ThemeMode.DARK
         state.message = null
-        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false, requireSession = false) } }
         compose.onNodeWithTag("nav-customers").performClick()
         compose.onNodeWithText("أحمد صبّاح", substring = true).performClick()
         compose.runOnIdle { state.message = null }
@@ -757,7 +758,7 @@ class ScreenTest {
         state.setRate(89_500L)
         state.theme = ThemeMode.LIGHT
         state.message = null
-        compose.setContent { QaydTheme(ThemeMode.LIGHT) { QaydApp(state, checkForUpdates = false) } }
+        compose.setContent { QaydTheme(ThemeMode.LIGHT) { QaydApp(state, checkForUpdates = false, requireSession = false) } }
         compose.onNodeWithTag("nav-customers").performClick()
         compose.onNodeWithText("أحمد صبّاح", substring = true).performClick()
         compose.runOnIdle { state.message = null }
@@ -819,5 +820,82 @@ class ScreenTest {
         shot("42-conflicts-light")
         compose.onNodeWithTag("conflict-dismiss-0").performClick()
         assertEquals(1, state.sync.conflicts.size)
+    }
+
+    // ---------------------------------------------------------------- the sign-in front door
+
+    @Test
+    fun theSignInScreenIsTheFrontDoor() {
+        val state = seeded()
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.waitForIdle()
+        compose.onNodeWithText("تسجيل الدخول").assertExists()
+        compose.onNodeWithTag("login-email").assertExists()
+        compose.onNodeWithTag("login-password").assertExists()
+        compose.onNodeWithTag("login-submit").assertExists()
+        // No address to type, and no way out of the door into the app behind it.
+        compose.onAllNodesWithTag("login-url").assertCountEquals(0)
+        compose.onAllNodesWithTag("login-close").assertCountEquals(0)
+        compose.onAllNodesWithTag("fab-add-debt").assertCountEquals(0)
+        shot("50-signin-dark")
+    }
+
+    @Test
+    fun theSignInScreenInPureBlack() {
+        val state = seeded()
+        compose.setContent { QaydTheme(ThemeMode.OLED) { QaydApp(state, checkForUpdates = false) } }
+        compose.waitForIdle()
+        compose.onNodeWithText("تسجيل الدخول").assertExists()
+        shot("51-signin-oled")
+    }
+
+    @Test
+    fun aStoredSessionOpensStraightIntoTheShop() {
+        val state = seeded()
+        state.seedSession("https://qayd.ispnet.online", "صاحب المحل", "محل الهواتف", emptyList())
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.waitForIdle()
+        compose.onAllNodesWithText("تسجيل الدخول").assertCountEquals(0)
+        compose.onNodeWithTag("fab-add-debt").assertExists()
+    }
+
+    @Test
+    fun signingOutComesBackToTheSignInScreen() {
+        val state = seeded()
+        state.seedSession("https://qayd.ispnet.online", "صاحب المحل", "محل الهواتف", emptyList())
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.waitForIdle()
+        compose.onNodeWithTag("fab-add-debt").assertExists()
+        compose.runOnIdle { kotlinx.coroutines.runBlocking { state.signOut() } }
+        compose.waitForIdle()
+        compose.onNodeWithText("تسجيل الدخول").assertExists()
+        compose.onAllNodesWithTag("fab-add-debt").assertCountEquals(0)
+    }
+
+    @Test
+    fun anEmployeeIsNotShownTheOwnersControls() {
+        val state = seeded()
+        val id = state.customers.first().id
+        state.seedSession("https://qayd.ispnet.online", "موظف", "محل الهواتف", emptyList(), role = "employee")
+        state.showCustomerMenu = true
+        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { CustomerScreen(state, id) } } }
+        compose.waitForIdle()
+        // What the server refuses an employee is not on his screen at all.
+        compose.onAllNodesWithText("حذف الزبون").assertCountEquals(0)
+        // What it allows him stays: editing the customer, and adding movements.
+        compose.onNodeWithText("تعديل الزبون").assertExists()
+        compose.onNodeWithTag("add-debt").assertExists()
+        shot("52-employee-customer-dark")
+    }
+
+    @Test
+    fun theOwnerKeepsTheDeleteHeIsAllowed() {
+        val state = seeded()
+        val id = state.customers.first().id
+        state.seedSession("https://qayd.ispnet.online", "صاحب المحل", "محل الهواتف", emptyList())
+        state.showCustomerMenu = true
+        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { CustomerScreen(state, id) } } }
+        compose.waitForIdle()
+        compose.onNodeWithText("حذف الزبون").assertExists()
     }
 }

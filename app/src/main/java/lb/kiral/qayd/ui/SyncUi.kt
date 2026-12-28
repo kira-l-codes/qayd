@@ -57,10 +57,10 @@ import lb.kiral.qayd.QaydState
  * each other's changes.
  */
 @Composable
-fun LoginScreen(state: QaydState) {
+fun LoginScreen(state: QaydState, dismissible: Boolean = true) {
     val colors = Qayd.colors
     val scope = rememberCoroutineScope()
-    var baseUrl by remember { mutableStateOf(state.sync.baseUrl) }
+    val baseUrl = state.serverUrl
     var email by remember { mutableStateOf(state.sync.userEmail) }
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -84,38 +84,32 @@ fun LoginScreen(state: QaydState) {
         Column(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "ربط المحل بالسيرفر",
+                    "تسجيل الدخول",
                     style = Type.title,
                     color = colors.text,
                     modifier = Modifier.weight(1f)
                 )
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(colors.surfaceHigh)
-                        .clickable { state.showLogin = false }
-                        .testTag("login-close"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.Close, null, tint = colors.muted, modifier = Modifier.size(20.dp))
+                if (dismissible) {
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(colors.surfaceHigh)
+                            .clickable { state.showLogin = false }
+                            .testTag("login-close"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.Close, null, tint = colors.muted, modifier = Modifier.size(20.dp))
+                    }
                 }
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                "سجّل بإيميل المحل وكلمة السر. اللي على الهاتف بينرفع أول مرة، وبعدها كل تعديل من أي جهاز بينتزل تلقائياً.",
+                "إيميل المحل وكلمة السر، وبعدها أنت داخل. اللي على الهاتف بينرفع أول مرة، وبعدها كل تعديل من أي جهاز بينتزل تلقائياً.",
                 style = Type.small,
                 color = colors.muted
             )
             Spacer(Modifier.height(18.dp))
-            QaydField(
-                value = baseUrl,
-                onValueChange = { baseUrl = it },
-                tag = "login-url",
-                label = "عنوان السيرفر",
-                placeholder = "https://qayd.ispnet.online"
-            )
-            Spacer(Modifier.height(12.dp))
             QaydField(
                 value = email,
                 onValueChange = { email = it },
@@ -136,7 +130,7 @@ fun LoginScreen(state: QaydState) {
                     }
                     busy = true
                     scope.launch {
-                        state.signIn(baseUrl, email, password, deviceName)
+                        state.signIn(state.serverUrl, email, password, deviceName)
                         busy = false
                     }
                 },
@@ -266,4 +260,43 @@ private fun conflictBody(data: JSONObject?): String {
     val amount = data.optLong("amount", 0L)
     val currency = runCatching { Currency.valueOf(data.optString("currency", "USD")) }.getOrDefault(Currency.USD)
     return if (amount > 0L) Money.display(amount, currency) else "—"
+}
+
+/**
+ * The shop's server address. Baked into the build so nobody types a URL to get in, and kept here
+ * for the shop that runs its own; it is the only place a wrong address can be fixed from.
+ */
+@Composable
+fun ServerSheet(state: QaydState, onDismiss: () -> Unit) {
+    val colors = Qayd.colors
+    var draft by remember { mutableStateOf(state.serverUrl) }
+    OverlaySheet(title = "عنوان السيرفر", onDismiss = onDismiss) {
+        Text(
+            "العنوان اللي بيتصل فيه التطبيق. غيّره بس إذا كان المحل على سيرفر تاني.",
+            style = Type.small,
+            color = colors.muted
+        )
+        Spacer(Modifier.height(12.dp))
+        QaydField(
+            value = draft,
+            onValueChange = { draft = it },
+            tag = "server-url",
+            label = "العنوان",
+            placeholder = "https://qayd.ispnet.online"
+        )
+        Spacer(Modifier.height(12.dp))
+        PillButton(
+            text = "حفظ",
+            onClick = {
+                if (draft.trim().startsWith("https://", ignoreCase = true)) {
+                    state.setServerUrl(draft)
+                    onDismiss()
+                } else {
+                    state.message = "لازم عنوان يبدأ بـ https://"
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            testTag = "server-save"
+        )
+    }
 }

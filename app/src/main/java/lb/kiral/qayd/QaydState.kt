@@ -111,6 +111,7 @@ class QaydState(
     var showCategories by mutableStateOf(false)
     var showRate by mutableStateOf(false)
     var showConflicts by mutableStateOf(false)
+    var showServer by mutableStateOf(false)
     var promiseSheetOpen by mutableStateOf(false)
 
     val customers: List<Customer> get() = ledger.customers
@@ -352,6 +353,19 @@ class QaydState(
     fun approximateUsd(usd: Long, lbp: Long): Long? =
         Money.approximateUsd(usd, lbp, settings.rateLbpPerUsd)
 
+    /** The address the sign-in screen talks to: baked in, and changeable in Settings. */
+    val serverUrl: String get() = settings.serverUrl
+
+    fun setServerUrl(url: String) {
+        val clean = url.trim().trimEnd('/')
+        if (clean.isEmpty()) return
+        settings = settings.copy(serverUrl = clean)
+        store.saveSettings(settings)
+        sync = sync.copy(baseUrl = clean)
+        syncStore.save(sync)
+        message = "حُفظ عنوان السيرفر"
+    }
+
     fun chooseTheme(mode: ThemeMode) {
         theme = mode
         settings = settings.copy(theme = mode.name.lowercase())
@@ -472,6 +486,10 @@ class QaydState(
             val pending = ArrayList<PendingMutation>()
             for (c in ledger.customers) pending += PendingMutation("customer", "upsert", c.id, c.rev, SyncLogic.customerPayload(c))
             for (e in ledger.entries) pending += PendingMutation("entry", "upsert", e.id, e.rev, SyncLogic.entryPayload(e))
+            if (base != settings.serverUrl) {
+                settings = settings.copy(serverUrl = base)
+                store.saveSettings(settings)
+            }
             sync = SyncState(
                 baseUrl = base,
                 token = token,
@@ -534,12 +552,19 @@ class QaydState(
     }
 
     /** Puts a session and its conflict list in place without a network, for the screen tests. */
-    internal fun seedSession(baseUrl: String, userName: String, shopName: String, conflicts: List<SyncConflict>) {
+    internal fun seedSession(
+        baseUrl: String,
+        userName: String,
+        shopName: String,
+        conflicts: List<SyncConflict>,
+        role: String = "owner"
+    ) {
         sync = sync.copy(
             baseUrl = baseUrl,
             token = "tok-screen",
             userName = userName,
             shopName = shopName,
+            role = role,
             conflicts = conflicts
         )
         syncStore.save(sync)

@@ -54,7 +54,12 @@ class MainActivity : ComponentActivity() {
  * open so a newer build is offered without him going back to GitHub.
  */
 @Composable
-fun QaydApp(state: QaydState, checkForUpdates: Boolean = true, splash: Boolean = false) {
+fun QaydApp(
+    state: QaydState,
+    checkForUpdates: Boolean = true,
+    splash: Boolean = false,
+    requireSession: Boolean = true
+) {
     var splashDone by remember { mutableStateOf(!splash) }
     QaydTheme(state.theme) {
         BackHandler(enabled = state.route !is Route.Home) { state.back() }
@@ -65,37 +70,46 @@ fun QaydApp(state: QaydState, checkForUpdates: Boolean = true, splash: Boolean =
         // A signed-in phone syncs quietly every time the app opens; unsynced data stays put if offline.
         LaunchedEffect(Unit) { state.syncNow(announce = false) }
 
+        // The front door. On a fresh install, and on any launch with no stored session, the way in
+        // is the whole screen: the shop behind it is not built at all, so nothing of it can be
+        // tapped, read out by a screen reader, or reached by a back gesture.
+        val gated = requireSession && splashDone && !state.signedIn
+
         AppBackground {
-            AnimatedContent(
-                targetState = state.route,
-                transitionSpec = { screenTransition(initialState.depth, targetState.depth) },
-                label = "screen"
-            ) { route ->
-                when (route) {
-                    is Route.Home -> HomeShell(state)
-                    is Route.Customer -> CustomerScreen(state, route.id)
-                    is Route.Form -> EntryFormScreen(state, route)
-                    is Route.Statement -> StatementScreen(state, route.customerId)
+            if (gated) {
+                LoginScreen(state, dismissible = false)
+            } else {
+                AnimatedContent(
+                    targetState = state.route,
+                    transitionSpec = { screenTransition(initialState.depth, targetState.depth) },
+                    label = "screen"
+                ) { route ->
+                    when (route) {
+                        is Route.Home -> HomeShell(state)
+                        is Route.Customer -> CustomerScreen(state, route.id)
+                        is Route.Form -> EntryFormScreen(state, route)
+                        is Route.Statement -> StatementScreen(state, route.customerId)
+                    }
+                }
+
+                ToastLine(
+                    message = state.message,
+                    onGone = { state.message = null },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .padding(top = 70.dp, start = 16.dp, end = 16.dp)
+                )
+
+                if (state.showLogin) {
+                    LoginScreen(state)
                 }
             }
-
-            ToastLine(
-                message = state.message,
-                onGone = { state.message = null },
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(top = 70.dp, start = 16.dp, end = 16.dp)
-            )
 
             // The ledger page opens over the app, which is already built underneath: nothing waits
             // on the network or on the file, and the splash leaves on its own.
             if (!splashDone) {
                 SplashScreen(onDone = { splashDone = true })
-            }
-
-            if (state.showLogin) {
-                LoginScreen(state)
             }
         }
     }

@@ -77,7 +77,12 @@ data class Settings(
     /** The category of the last debt he wrote, offered first next time. */
     val lastCategory: String = "",
     /** How many lira to the dollar, as the shop owner sets it. Zero means he has not set one yet. */
-    val rateLbpPerUsd: Long = 0L
+    val rateLbpPerUsd: Long = 0L,
+    /**
+     * The server the shop lives on. Baked in so nobody has to type a URL to get in, and editable
+     * in Settings for a shop that runs its own.
+     */
+    val serverUrl: String = "https://qayd.ispnet.online"
 ) {
     companion object {
         val DEFAULT_CATEGORIES: List<String> get() = QAYD_DEFAULT_CATEGORIES

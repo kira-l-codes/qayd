@@ -602,4 +602,56 @@ class SyncStateTest {
         assertEquals(95000L, state.settings.rateLbpPerUsd)
         assertEquals(8L, state.sync.shopRev)
     }
+
+    // ---------------------------------------------------------------- the sign-in front door
+
+    @Test
+    fun theSessionSurvivesARelaunch() = runBlocking {
+        val fake = FakeTransport()
+        val state = newState(fake)
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+
+        // A fresh state over the same files is what the app builds on the next launch.
+        val again = newState(fake)
+        assertTrue(again.signedIn)
+        assertEquals("محل الهواتف", again.sync.shopName)
+        assertEquals("owner", again.sync.role)
+    }
+
+    @Test
+    fun aWrongPasswordSaysSoAndStaysOnTheSignInScreen() = runBlocking {
+        val fake = FakeTransport()
+        fake.loginError = SyncHttpException(401, "Unauthenticated.")
+        val state = newState(fake)
+
+        assertFalse(state.signIn("https://qayd.test", "owner@qayd.test", "wrong", "Pixel"))
+        assertFalse(state.signedIn)
+        assertEquals("الإيميل أو كلمة السر غير صحيحة", state.message)
+    }
+
+    @Test
+    fun noNetworkAtSignInSaysSoInsteadOfSpinning() = runBlocking {
+        val fake = FakeTransport()
+        fake.loginError = RuntimeException("offline")
+        val state = newState(fake)
+
+        assertFalse(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        assertFalse(state.syncing)
+        assertTrue(state.message.orEmpty().contains("ما قدرنا نوصل"))
+    }
+
+    @Test
+    fun aRefusedTokenSendsHimBackToTheSignInScreen() = runBlocking {
+        val fake = FakeTransport()
+        val state = newState(fake)
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.addCustomer("أحمد", "", "")
+
+        // Tokens never expire, so a 401 is the only signal the session is gone.
+        fake.pushError = SyncHttpException(401, "Unauthenticated.")
+        state.syncNow(announce = false)
+
+        assertFalse(state.signedIn)
+        assertEquals("", SyncStore(dir).load().token)
+    }
 }
