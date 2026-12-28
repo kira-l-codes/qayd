@@ -124,6 +124,14 @@ class SyncStateTest {
                 ids += id
                 val base = m.getLong("base_rev")
                 val type = m.getString("type")
+                if (type == "entry" && m.getJSONObject("data").optLong("amount", 0L) < 1L) {
+                    refused += id
+                    results.put(
+                        JSONObject().put("id", id).put("status", "rejected")
+                            .put("error", "الكمية غير صحيحة").put("message", "الكمية غير صحيحة")
+                    )
+                    continue
+                }
                 // The real server refuses an entry whose customer is not there yet.
                 if (type == "entry") {
                     val customerId = m.getJSONObject("data").optString("customer_id")
@@ -470,7 +478,8 @@ class SyncStateTest {
         assertEquals(1, state.sync.pending.size)
         assertEquals("أحمد", state.customer(id)!!.name)
         assertFalse(state.syncing)
-        assertTrue(state.message.orEmpty().contains("ما في اتصال"))
+        // Offline is not news: nothing is shown, the change waits and goes by itself.
+        assertNull(state.message)
         assertEquals("أحمد", Store(dir).loadLedger().customers.first().name)
         assertEquals(1, SyncStore(dir).load().pending.size)
 
@@ -520,7 +529,8 @@ class SyncStateTest {
         val kept = state.sync.pending.first()
         assertEquals(entryId, kept.id)
         assertNotNull(kept.problem)
-        assertTrue(state.syncProblem.orEmpty().isNotEmpty())
+        // One refusal is silent: the app keeps it and tries again by itself.
+        assertNull(state.syncProblem)
         assertEquals(1, state.customers.size)
         assertEquals(1, state.entries.size)
 
@@ -996,7 +1006,7 @@ class SyncStateTest {
         state.backgroundSync?.join()
         assertTrue(state.customers.any { it.id == customerId })
         assertTrue(state.sync.pending.any { it.id == customerId })
-        assertNotNull(state.syncProblem)
+        assertNull(state.syncProblem)
 
         // The network comes back: the network callback calls exactly this, and the retry timer follows.
         fake.pushError = null
@@ -1112,43 +1122,28 @@ class SyncStateTest {
         val dir2 = java.nio.file.Files.createTempDirectory("qaydrefused").toFile()
         val state = QaydState(Store(dir2), SyncStore(dir2), server)
         state.load()
-        // The phone believes this customer is on the server (rev 1), but the server never got him:
-        // the debt that belongs to him is refused, and must not be thrown away.
-        val customer = Customer(id = "c-lost", name = "زبون ضايع", phone = "", notes = "", createdAt = 1L, accountNo = 1, rev = 1L)
-        val entry = Entry(id = "e-lost", customerId = "c-lost", kind = EntryKind.DEBT, amount = 6000L, currency = Currency.USD, date = "2026-12-28", note = "", createdAt = 2L, rev = 0L)
-        state.seedLedgerForTest(Ledger(customers = listOf(customer), entries = listOf(entry)))
-        state.seedSession("https://qayd.test", "صاحب المحل", "محل الهواتف", emptyList())
-        state.seedQueue(
-            listOf(
-                lb.kiral.qayd.data.PendingMutation(
-                    "entry", "upsert", "e-lost", 0L, lb.kiral.qayd.data.SyncLogic.entryPayload(entry), ""
-                )
-            )
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
+        assertTrue(state.addCustomer("زبون", "96170000017", ""))
+        val customerId = state.customers.first().id
+        state.backgroundSync?.join()
+
+        val bad = Entry(
+            id = "e-bad", customerId = customerId, kind = EntryKind.DEBT, amount = 0L, currency = Currency.USD,
+            date = "2026-12-28", note = "", createdAt = 1L, rev = 0L
         )
-
-        state.autoSync().join()
-
-        val kept = state.sync.pending.firstOrNull { it.id == "e-lost" }
-        assertNotNull(kept)
-        assertEquals("الزبون غير موجود", kept!!.problem)
-        assertTrue(state.syncProblem.orEmpty().contains("الزبون غير موجود"))
-
-        state.seedQueue(
-            listOf(
-                lb.kiral.qayd.data.PendingMutation(
-                    "customer", "upsert", "c-lost", 0L, lb.kiral.qayd.data.SyncLogic.customerPayload(customer), ""
-                ),
-                lb.kiral.qayd.data.PendingMutation(
-                    "entry", "upsert", "e-lost", 0L, lb.kiral.qayd.data.SyncLogic.entryPayload(entry), ""
-                )
-            )
-        )
+        state.seedQueue(listOf(lb.kiral.qayd.data.PendingMutation("entry", "upsert", "e-bad", 0L, lb.kiral.qayd.data.SyncLogic.entryPayload(bad), "")))
         state.syncNow(announce = false)
-        kotlinx.coroutines.delay(1_400)
+
+        val kept = state.sync.pending.firstOrNull { it.id == "e-bad" }
+        assertNotNull(kept)
+        assertEquals("الكمية غير صحيحة", kept!!.problem)
+
+        val good = bad.copy(amount = 500L)
+        state.seedQueue(listOf(lb.kiral.qayd.data.PendingMutation("entry", "upsert", "e-bad", 0L, lb.kiral.qayd.data.SyncLogic.entryPayload(good), "")))
         state.syncNow(announce = false)
         assertTrue(state.sync.pending.isEmpty())
-        assertNotNull(server.records["e-lost"])
-        assertNull(state.syncProblem)
+        assertNotNull(server.records["e-bad"])
         dir2.deleteRecursively()
         Unit
     }
@@ -1199,6 +1194,74 @@ class SyncStateTest {
         assertTrue(server.refused.isEmpty())
         assertTrue(server.conflicted.isEmpty())
         assertTrue(state.sync.pending.isEmpty())
+        dir2.deleteRecursively()
+        Unit
+    }
+
+    // ------------------------------------------------ speed: the network is back, so go now
+
+    @Test
+    fun twentyMovementsWaitingThirtySecondsDrainInOneRequestWhenTheNetworkReturns() = runBlocking {
+        val server = FaithfulServer(pushDelayMs = 250L) // one slow mobile round trip per request
+        val dir2 = java.nio.file.Files.createTempDirectory("qaydtwenty").toFile()
+        val state = QaydState(Store(dir2), SyncStore(dir2), server)
+        state.load()
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
+        assertTrue(state.addCustomer("محمود", "96170000015", ""))
+        val customerId = state.customers.first().id
+        state.backgroundSync?.join()
+
+        // Twenty movements made offline, all of them waiting out a long backoff.
+        repeat(20) { i ->
+            assertTrue(state.saveEntry(customerId, EntryKind.DEBT, 1000L + i, Currency.USD, "2026-12-0${(i % 9) + 1}", "حركة ${i + 1}"))
+        }
+        val waiting = state.sync.pending
+        assertEquals(20, waiting.size)
+        val now = System.currentTimeMillis()
+        state.seedQueue(waiting.map { it.copy(attempts = 6, nextTryAt = now + 30_000L, problem = "ما في اتصال") })
+        val earliestTry = state.sync.pending.minOf { it.nextTryAt } - now
+        assertTrue("the queue really is waiting", earliestTry >= 29_000L)
+
+        // The network comes back: the connectivity callback calls exactly this.
+        server.failPush = false
+        val callsBefore = server.pushCalls
+        val started = System.currentTimeMillis()
+        state.autoSync().join()
+        waitForQueueToDrain(state, timeoutMs = 20_000L)
+        val elapsed = System.currentTimeMillis() - started
+        val requests = server.pushCalls - callsBefore
+
+        assertTrue(state.sync.pending.isEmpty())
+        assertEquals(20, server.records.values.count { it.getString("type") == "entry" })
+        // One request carried all twenty, and the 30 seconds of backoff were not waited out.
+        assertEquals(1, requests)
+        assertTrue("drained in ${elapsed}ms", elapsed < 3_000L)
+        println("drain: 20 movements, earliest wait ${earliestTry}ms, $requests request, ${elapsed}ms")
+        dir2.deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun aChangeIsSentAgainstTheRevisionTheRecordHoldsNow() = runBlocking {
+        val server = FaithfulServer()
+        val dir2 = java.nio.file.Files.createTempDirectory("qaydrev").toFile()
+        val state = QaydState(Store(dir2), SyncStore(dir2), server)
+        state.load()
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
+        assertTrue(state.addCustomer("منير", "96170000016", ""))
+        val customerId = state.customers.first().id
+        state.backgroundSync?.join()
+
+        // A change queued against an old revision: the customer has moved on since it was written.
+        state.updateCustomer(state.customer(customerId)!!.copy(name = "منير أبو علي"))
+        state.seedQueue(state.sync.pending.map { it.copy(baseRev = 1L) })
+        state.syncNow(announce = false)
+
+        assertTrue(state.sync.pending.isEmpty())
+        assertTrue(server.conflicted.isEmpty())
+        assertEquals("منير أبو علي", server.records[customerId]!!.getString("name"))
         dir2.deleteRecursively()
         Unit
     }
@@ -1280,21 +1343,21 @@ class SyncStateTest {
     }
 
     @Test
-    fun aChangeSaysItIsOnThePhoneUntilTheServerTakesIt() = runBlocking {
+    fun aChangeSaysNothingUntilTheServerTakesItAndThenOnlyThatItWasSaved() = runBlocking {
         val fake = FakeTransport()
         val state = newState(fake)
         fake.pullResponse = { since -> pullResponse(rev = since, shop = shopJson(since)) }
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
         state.backgroundSync?.join()
 
-        // Offline: the phone says the truth, and never claims the change was saved.
+        // Offline: he sees nothing at all. No queue, no waiting, no technical word.
         fake.pushError = RuntimeException("offline")
         assertTrue(state.addCustomer("كريم", "96170000009", ""))
-        assertEquals("محفوظ على الهاتف — بينرفع لما يرجع النت", state.message)
+        assertNull(state.message)
         state.backgroundSync?.join()
-        assertFalse(state.message.orEmpty().contains("تم الحفظ بنجاح"))
+        assertNull(state.message)
 
-        // The server takes it: only now does the app say it was saved.
+        // The server takes it: the one message he asked for, and only now.
         fake.pushError = null
         waitForQueueToDrain(state)
         assertEquals("تم الحفظ بنجاح", state.message)
@@ -1353,11 +1416,14 @@ class SyncStateTest {
         broken.pullError = RuntimeException("offline")
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
         state.backgroundSync?.join()
-        state.backgroundSync?.join()
+        // One failure is a blip and says nothing.
+        assertNull(state.syncProblem)
 
+        // Three failures in a row: now he is told, in plain words, that a movement has not gone.
+        repeat(2) { state.syncNow(announce = false) }
         assertTrue(state.customers.isEmpty())
         assertNotNull(state.syncProblem)
-        assertTrue(state.syncProblem!!.contains("ما في اتصال"))
+        assertTrue(state.syncProblem!!.contains("ما وصلت حركة"))
         dir2.deleteRecursively()
         Unit
     }

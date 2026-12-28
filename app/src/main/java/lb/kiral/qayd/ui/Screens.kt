@@ -161,23 +161,6 @@ fun HomeShell(state: QaydState) {
             )
         }
 
-        // A change that has not reached the server yet says so, instead of looking saved.
-        if (state.syncProblem == null && state.signedIn && state.sync.pending.isNotEmpty()) {
-            Row(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(top = 8.dp, start = 16.dp, end = 16.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surfaceHigh)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .testTag("sync-pending"),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(pendingLabel(state.sync.pending.size), style = Type.small, color = colors.muted)
-            }
-        }
-
         state.syncProblem?.let { problem ->
             Row(
                 Modifier

@@ -115,9 +115,26 @@ class QaydState(
      * network coming back. Each of them does exactly what the others do, and the Settings button
      * goes through the same call, so no trigger can ever do less than another.
      */
-    fun autoSync(): Job = syncNowInBackground(announce = false)
+    fun autoSync(): Job {
+        // The app is in front, or the network is back: the wait is over. Sitting out a backoff that
+        // was armed while the phone was offline is what made a return to the network feel stuck.
+        clearBackoff()
+        return syncNowInBackground(announce = false)
+    }
+
+    /** Drops the queue's next-try times so everything waiting is due now. */
+    private fun clearBackoff() {
+        retryJob?.cancel()
+        retryJob = null
+        if (sync.pending.none { it.nextTryAt > 0L }) return
+        sync = sync.copy(pending = sync.pending.map { it.copy(nextTryAt = 0L) })
+        syncStore.save(sync)
+    }
 
     private var pushSoonJob: Job? = null
+
+    /** How many syncs in a row have failed; a single blip is not worth telling him about. */
+    private var failuresInARow = 0
 
     /** The changes a failed request was carrying, so exactly those take the backoff. */
     private var inFlight: Set<String> = emptySet()
@@ -489,10 +506,10 @@ class QaydState(
     // ------------------------------------------------------------------ the server link
 
     /**
-     * The word on a change he just made. Only the server's answer may say the change was saved:
-     * until then the phone says, in its own words, that the change is on the phone and still going up.
+     * A change he made says nothing at all. The sync is his servant, not his job: no queue, no
+     * waiting, no technical word. Only the server's answer speaks, and only to say it was saved.
      */
-    private fun savedOnThePhone(): String = "محفوظ على الهاتف — بينرفع لما يرجع النت"
+    private fun savedOnThePhone(): String? = null
 
     private fun rememberPending(update: (List<PendingMutation>) -> List<PendingMutation>) {
         // Kept even with no session: an edit made while signed out is pushed on the first sync after
@@ -722,6 +739,12 @@ class QaydState(
                 sync = sync.copy(pending = reconciled)
                 syncStore.save(sync)
             }
+            // Each change goes up against the revision its record holds now.
+            val current = SyncLogic.withCurrentRevs(ledger, sync.pending)
+            if (current != sync.pending) {
+                sync = sync.copy(pending = current)
+                syncStore.save(sync)
+            }
             while (sync.pending.isNotEmpty()) {
                 // A change that already failed waits its backoff; a fresh one goes at once. Customers
                 // go before the movements that belong to them.
@@ -779,6 +802,7 @@ class QaydState(
             }
 
             if (failure == null) {
+                failuresInARow = 0
                 sync = sync.copy(lastRev = latest, lastSyncAt = System.currentTimeMillis())
                 syncStore.save(sync)
                 // «تم الحفظ بنجاح» is said only here, once the server has taken the change.
@@ -816,13 +840,23 @@ class QaydState(
                     syncStore.save(sync)
                 }
                 inFlight = emptySet()
-                message = failure
-                syncProblem = failure
+                failuresInARow += 1
+                // Still quiet on a blip; after three tries in a row he is told, plainly.
+                if (failuresInARow >= STUCK_ATTEMPTS) {
+                    syncProblem = "ما وصلت حركة للسيرفر — جرّب مرة تانية بعد شوي"
+                }
+                // A transient failure retries on its own and says nothing; only the account-level
+                // answers are worth his attention.
+                if (failure.startsWith("انتهت الجلسة") || failure.startsWith("هذا الحساب موقوف")) {
+                    message = failure
+                }
             } else {
-                // A change the server refused stays on screen until it is fixed or he dismisses it.
-                val stuck = sync.pending.firstOrNull { it.problem != null }
-                if (stuck != null) {
-                    syncProblem = "حركة ما وصلت للسيرفر: ${stuck.problem}"
+                // The red line is the last resort: only a change that has genuinely failed several
+                // times shows, in plain words. A retry, an attempt count or a queue length is not
+                // his business.
+                val stuck = sync.pending.firstOrNull { it.attempts >= STUCK_ATTEMPTS }
+                if (stuck != null || failuresInARow >= STUCK_ATTEMPTS) {
+                    syncProblem = "ما وصلت حركة للسيرفر — جرّب مرة تانية بعد شوي"
                 }
             }
             scheduleRetry()
@@ -872,6 +906,9 @@ class QaydState(
 
 /** How long a burst of changes is left to settle before the queue is pushed. */
 private const val PUSH_DELAY_MS = 400L
+
+/** How many failed tries before a change is worth telling him about. */
+private const val STUCK_ATTEMPTS = 3
 
 /** The longest the retry timer waits; the queue's own backoff never asks for more. */
 private const val MAX_WAIT_MS = 60_000L

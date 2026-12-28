@@ -230,4 +230,24 @@ class SyncLogicTest {
         assertEquals(1150L, SyncLogic.backoffMs(1, spread = 1.0))
         assertEquals(60_000L, SyncLogic.backoffMs(9, spread = 1.0))
     }
+
+    @Test
+    fun aLongFieldIsCutToWhatTheServerTakesInsteadOfBeingRefused() {
+        val entry = Entry(
+            id = "e1", customerId = "c1", kind = EntryKind.DEBT, amount = 100L, currency = Currency.USD,
+            date = "2026-12-28", note = "ن".repeat(1500), createdAt = 1L, category = "ص".repeat(90)
+        )
+        val payload = SyncLogic.entryPayload(entry)
+        assertEquals(1000, payload.getString("note").length)
+        assertEquals(64, payload.getString("category").length)
+
+        val customer = Customer(
+            id = "c1", name = "ز".repeat(200), phone = "9".repeat(50), notes = "م".repeat(2500),
+            createdAt = 1L, accountNo = 1
+        )
+        val c = SyncLogic.customerPayload(customer)
+        assertEquals(120, c.getString("name").length)
+        assertEquals(32, c.getString("phone").length)
+        assertEquals(2000, c.getString("notes").length)
+    }
 }

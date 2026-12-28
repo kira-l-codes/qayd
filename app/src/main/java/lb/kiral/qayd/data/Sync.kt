@@ -130,9 +130,10 @@ object SyncLogic {
     }
 
     fun customerPayload(c: Customer): JSONObject = JSONObject().apply {
-        put("name", c.name)
-        put("phone", c.phone)
-        put("notes", c.notes)
+        // Cut to what the server takes, so a long note is saved rather than refused.
+        put("name", c.name.take(120))
+        put("phone", c.phone.take(32))
+        put("notes", c.notes.take(2000))
         put("promise_date", c.promiseDate)
         put("account_no", c.accountNo)
     }
@@ -143,8 +144,8 @@ object SyncLogic {
         put("amount", e.amount)
         put("currency", e.currency.name)
         put("date", e.date)
-        put("note", e.note)
-        put("category", e.category)
+        put("note", e.note.take(1000))
+        put("category", e.category.take(64))
     }
 
     /**
@@ -209,6 +210,21 @@ object SyncLogic {
         rate = if (shop.has("rate_lbp_per_usd") && !shop.isNull("rate_lbp_per_usd")) shop.optLong("rate_lbp_per_usd", 0L) else null,
         rev = shop.optLong("rev", 0L)
     )
+
+    /**
+     * The revision a change is sent against is the one the record holds now, not the one it held when
+     * the change was written: a push that landed in between moved it, and sending the old one would
+     * be refused as a stale revision the app itself caused.
+     */
+    fun withCurrentRevs(ledger: Ledger, pending: List<PendingMutation>): List<PendingMutation> = pending.map { m ->
+        if (m.op != "upsert") return@map m
+        val now = when (m.type) {
+            "customer" -> ledger.customers.firstOrNull { it.id == m.id }?.rev
+            "entry" -> ledger.entries.firstOrNull { it.id == m.id }?.rev
+            else -> null
+        } ?: return@map m
+        if (now == m.baseRev) m else m.copy(baseRev = now)
+    }
 
     /**
      * The queue in the order the server must see it: a customer before the movements that belong to
