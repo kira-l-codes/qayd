@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -220,6 +221,10 @@ fun HomeShell(state: QaydState) {
 
     if (state.showRate) {
         RateSheet(state, onDismiss = { state.showRate = false })
+    }
+
+    if (state.showConflicts) {
+        ConflictsSheet(state, onDismiss = { state.showConflicts = false })
     }
 
     if (state.showMenu) {
@@ -1125,9 +1130,20 @@ fun HomeMenuSheet(state: QaydState, onExport: () -> Unit, onImport: () -> Unit) 
                 onClick = { scope.launch { state.syncNow(announce = true) } },
                 value = if (state.sync.lastSyncAt > 0L) QDate.stamp(state.sync.lastSyncAt) else "أول مزامنة"
             )
+            if (state.sync.conflicts.isNotEmpty()) {
+                SheetAction(
+                    Icons.Rounded.Warning,
+                    "تعديلات متعارضة",
+                    onClick = {
+                        state.showMenu = false
+                        state.showConflicts = true
+                    },
+                    value = conflictsLabel(state.sync.conflicts.size)
+                )
+            }
             SheetAction(Icons.Rounded.Logout, "تسجيل الخروج", onClick = {
                 state.showMenu = false
-                state.signOut()
+                scope.launch { state.signOut() }
             })
         } else {
             SheetAction(Icons.Rounded.Lock, "ربط المحل بالسيرفر", onClick = {
@@ -1254,6 +1270,14 @@ fun movementsLabel(count: Int): String = when (count) {
     2 -> "حركتان"
     in 3..10 -> "$count حركات"
     else -> "$count حركة"
+}
+
+fun conflictsLabel(count: Int): String = when (count) {
+    0 -> "لا تعارض"
+    1 -> "واحد"
+    2 -> "اثنان"
+    in 3..10 -> "$count"
+    else -> "$count"
 }
 
 private val Tab.destination: NavDestination

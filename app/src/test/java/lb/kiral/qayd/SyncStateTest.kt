@@ -65,6 +65,12 @@ class SyncStateTest {
             pullError?.let { throw it }
             return pullResponse(since)
         }
+
+        val logoutCalls = mutableListOf<String>()
+
+        override suspend fun logout(baseUrl: String, token: String) {
+            logoutCalls += token
+        }
     }
 
     private fun newState(fake: FakeTransport): QaydState {
@@ -122,13 +128,45 @@ class SyncStateTest {
         }
 
     @Test
-    fun editsWithoutASessionQueueNothing() {
-        val state = newState(FakeTransport())
+    fun editsAndDeletesMadeWhileSignedOutAreKeptForTheNextSync() = runBlocking {
+        val fake = FakeTransport()
+        val state = newState(fake)
         state.addCustomer("أحمد", "96170000001", "")
-
-        assertTrue(state.sync.pending.isEmpty())
-        assertEquals(1, state.customers.size)
+        val id = state.customers.first().id
         assertFalse(state.signedIn)
+
+        // Made before there is any account: still queued, and still there after a restart.
+        assertEquals(1, state.sync.pending.size)
+        assertEquals(1, SyncStore(dir).load().pending.size)
+
+        state.saveEntry(id, EntryKind.DEBT, 7000L, Currency.USD, "2026-12-02", "")
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        fake.pullResponse = { since ->
+            if (since == 0L) {
+                pullResponse(
+                    rev = 1,
+                    shop = shopJson(1),
+                    customers = listOf(wireCustomer(id, "أحمد", 1)),
+                    entries = listOf(wireEntry(state.entries.first().id, id, 7000L, 1))
+                )
+            } else {
+                pullResponse(rev = 1, shop = shopJson(1))
+            }
+        }
+        state.syncNow(announce = false)
+        assertEquals(1L, state.entries.first().rev)
+
+        // A delete made with no session used to vanish on the next pull; it is queued instead.
+        val entryId = state.entries.firstOrNull()?.id
+        assertNotNull(entryId)
+        state.signOut()
+        assertFalse(state.signedIn)
+        state.deleteEntry(entryId!!)
+        val queued = state.sync.pending.single()
+        assertEquals("entry", queued.type)
+        assertEquals("delete", queued.op)
+        assertEquals(1L, queued.baseRev)
+        assertEquals(1, SyncStore(dir).load().pending.size)
     }
 
     @Test
@@ -330,20 +368,46 @@ class SyncStateTest {
     }
 
     @Test
-    fun aForbiddenPushDropsTheQueueButKeepsTheLedger() = runBlocking {
+    fun aRefusedMutationIsDroppedAloneAndTheRestOfTheBatchIsKept() = runBlocking {
         val fake = FakeTransport()
         val state = newState(fake)
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
         state.addCustomer("أحمد", "", "")
-        val id = state.customers.first().id
+        val customerId = state.customers.first().id
+        state.saveEntry(customerId, EntryKind.DEBT, 5000L, Currency.USD, "2026-12-02", "")
+        val entryId = state.entries.first().id
+        assertEquals(2, state.sync.pending.size)
 
-        fake.pushError = SyncHttpException(403, "Forbidden")
+        // The employee may not delete the entry; the customer write in the same batch still lands.
+        fake.pushResponse = { mutations ->
+            val results = JSONArray()
+            for (i in 0 until mutations.length()) {
+                val row = mutations.getJSONObject(i)
+                val refused = row.getString("type") == "entry"
+                results.put(
+                    JSONObject().apply {
+                        put("id", row.getString("id"))
+                        put("status", if (refused) "rejected" else "applied")
+                        if (refused) put("reason", "forbidden")
+                        if (!refused) put("record", JSONObject().apply { put("id", row.getString("id")); put("rev", 3); put("account_no", 7) })
+                    }
+                )
+            }
+            JSONObject().put("results", results)
+        }
+        fake.pullResponse = { pullResponse(rev = 3, shop = shopJson(3)) }
         state.syncNow(announce = false)
 
+        // The refused one left the queue; the other one did not and is not lost.
         assertTrue(state.sync.pending.isEmpty())
-        assertEquals(1, state.customers.size)
-        assertNotNull(state.customer(id))
-        assertTrue(state.message.orEmpty().contains("صاحب المحل"))
+        assertEquals(2, state.entries.size + state.customers.size)
+        assertTrue(state.message.orEmpty().isNotEmpty())
+
+        // A whole-request 403 is a disabled account, not a refused mutation: the queue stays.
+        state.updateCustomer(state.customer(customerId)!!.copy(name = "اسم جديد"))
+        fake.pushError = SyncHttpException(403, "Forbidden")
+        state.syncNow(announce = false)
+        assertEquals(1, state.sync.pending.size)
         assertTrue(state.signedIn)
     }
 
@@ -370,6 +434,7 @@ class SyncStateTest {
 
         state.signOut()
 
+        assertEquals(listOf("tok-1"), fake.logoutCalls)
         assertFalse(state.signedIn)
         assertFalse(state.isEmployee)
         assertTrue(state.sync.pending.isEmpty())
@@ -380,7 +445,8 @@ class SyncStateTest {
         // Edited while signed out, then linked again: the edit is queued against the revision the
         // record already has, so it is applied unless the server has a newer copy.
         state.updateCustomer(state.customer(id)!!.copy(name = "بعد الخروج"))
-        assertTrue(state.sync.pending.isEmpty())
+        assertEquals(1, state.sync.pending.size)
+        assertEquals(1L, state.sync.pending.single().baseRev)
         fake.pushed.clear()
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
 
@@ -388,5 +454,152 @@ class SyncStateTest {
         assertEquals("customer", resent.getString("type"))
         assertEquals(1L, resent.getLong("base_rev"))
         assertEquals("بعد الخروج", resent.getJSONObject("data").getString("name"))
+    }
+
+    // ---------------------------------------------------------------- the nine items of issue #1
+
+    @Test
+    fun shopSettingsAreAppliedOnlyWhenTheServerRevisionIsNewer() = runBlocking {
+        val fake = FakeTransport()
+        val state = newState(fake)
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+
+        fake.pullResponse = { pullResponse(rev = 5, shop = shopJson(5)) }
+        state.syncNow(announce = false)
+        assertEquals(5L, state.sync.shopRev)
+        assertEquals(listOf("أجهزة", "قطع"), state.settings.categories)
+        assertTrue(state.message.orEmpty().contains("إعدادات المحل"))
+
+        // A page that arrives late, with an older shop revision, must not put the old list back.
+        fake.pullResponse = {
+            pullResponse(
+                rev = 6,
+                shop = JSONObject().apply {
+                    put("name", "محل الهواتف"); put("categories", JSONArray(listOf("قديم"))); put("rate_lbp_per_usd", 1); put("rev", 4)
+                }
+            )
+        }
+        state.syncNow(announce = false)
+        assertEquals(5L, state.sync.shopRev)
+        assertEquals(listOf("أجهزة", "قطع"), state.settings.categories)
+        assertEquals(89000L, state.settings.rateLbpPerUsd)
+    }
+
+    @Test
+    fun editingTheSettingsPushesAShopMutationWithTheRevisionThePhoneHolds() = runBlocking {
+        val fake = FakeTransport()
+        val state = newState(fake)
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        fake.pullResponse = { pullResponse(rev = 5, shop = shopJson(5)) }
+        state.syncNow(announce = false)
+        assertEquals(5L, state.sync.shopRev)
+
+        state.addCategory("سلفة")
+
+        val queued = state.sync.pending.single()
+        assertEquals("shop", queued.type)
+        assertEquals("upsert", queued.op)
+        assertEquals("shop", queued.id)
+        assertEquals(5L, queued.baseRev)
+        val cats = queued.data!!.getJSONArray("categories")
+        assertTrue((0 until cats.length()).map { cats.getString(it) }.contains("سلفة"))
+    }
+
+    @Test
+    fun aConflictKeepsTheOwnersVersionBesideTheServersAndSendsItBackOnDemand() = runBlocking {
+        val fake = FakeTransport()
+        val state = newState(fake)
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.addCustomer("أحمد", "", "")
+        val id = state.customers.first().id
+        fake.pullResponse = { pullResponse(rev = 1, shop = shopJson(1), customers = listOf(wireCustomer(id, "أحمد", 1))) }
+        state.syncNow(announce = false)
+
+        state.updateCustomer(state.customer(id)!!.copy(name = "اسمي أنا"))
+        fake.pushResponse = { mutations ->
+            JSONArray().let {
+                JSONObject().put(
+                    "results",
+                    JSONArray(listOf(JSONObject().apply {
+                        put("id", id); put("status", "conflict"); put("reason", "stale_revision")
+                        put("record", JSONObject().apply { put("id", id); put("name", "اسم السيرفر"); put("rev", 9); put("account_no", 4) })
+                    }))
+                )
+            }
+        }
+        fake.pullResponse = { pullResponse(rev = 9, shop = shopJson(9), customers = listOf(wireCustomer(id, "اسم السيرفر", 9, accountNo = 4))) }
+        state.syncNow(announce = false)
+
+        // The server's copy is what the ledger shows, and the owner's version is kept, not dropped.
+        assertEquals("اسم السيرفر", state.customer(id)!!.name)
+        val kept = state.sync.conflicts.single()
+        assertEquals(id, kept.id)
+        assertEquals("اسمي أنا", kept.local!!.getString("name"))
+        assertEquals(9L, kept.server!!.getLong("rev"))
+
+        state.reapplyConflict(0)
+        assertTrue(state.sync.conflicts.isEmpty())
+        val resent = state.sync.pending.single()
+        assertEquals(9L, resent.baseRev)
+        assertEquals("اسمي أنا", resent.data!!.getString("name"))
+    }
+
+    @Test
+    fun thePushAnswerCarriesTheRevisionAndTheNumberTheServerGave() = runBlocking {
+        val fake = FakeTransport()
+        val state = newState(fake)
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.addCustomer("أحمد", "", "")
+        val id = state.customers.first().id
+
+        fake.pushResponse = { mutations ->
+            val row = mutations.getJSONObject(0)
+            JSONObject().put(
+                "results",
+                JSONArray(listOf(JSONObject().apply {
+                    put("id", row.getString("id")); put("status", "applied"); put("reason", "renumbered")
+                    put("record", JSONObject().apply { put("id", row.getString("id")); put("rev", 12); put("account_no", 42) })
+                }))
+            )
+        }
+        fake.pullResponse = { pullResponse(rev = 12, shop = shopJson(12)) }
+        state.syncNow(announce = false)
+
+        assertEquals(12L, state.customer(id)!!.rev)
+        assertEquals(42, state.customer(id)!!.accountNo)
+        assertEquals(42, Store(dir).loadLedger().customers.first().accountNo)
+    }
+
+    @Test
+    fun aPlainHttpAddressIsRefusedBeforeAnythingIsSent() = runBlocking {
+        val fake = FakeTransport()
+        val state = newState(fake)
+
+        assertFalse(state.signIn("http://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        assertFalse(state.signedIn)
+        assertEquals(0, fake.pushed.size)
+        assertTrue(state.message.orEmpty().contains("https"))
+    }
+
+    @Test
+    fun anEmptyCategoryListIsAppliedAndANullRateNeverWipesTheRateOnThePhone() = runBlocking {
+        val fake = FakeTransport()
+        val state = newState(fake)
+        state.setRate(95000L)
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+
+        fake.pullResponse = {
+            pullResponse(
+                rev = 8,
+                shop = JSONObject().apply {
+                    put("name", "محل الهواتف"); put("categories", JSONArray()); put("rate_lbp_per_usd", JSONObject.NULL); put("rev", 8)
+                }
+            )
+        }
+        state.syncNow(announce = false)
+
+        assertTrue(state.settings.categories.isEmpty())
+        assertEquals(95000L, state.settings.rateLbpPerUsd)
+        assertEquals(8L, state.sync.shopRev)
     }
 }

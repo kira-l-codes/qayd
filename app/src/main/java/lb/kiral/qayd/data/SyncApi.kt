@@ -30,6 +30,11 @@ object SyncHttp : SyncTransport {
         return call(baseUrl, "POST", "api/v1/sync", body, token)
     }
 
+    /** The server answers 204 with no body; the token is dead from that moment on. */
+    override suspend fun logout(baseUrl: String, token: String) {
+        call(baseUrl, "POST", "api/v1/logout", JSONObject(), token)
+    }
+
     private suspend fun call(
         baseUrl: String,
         method: String,

@@ -33,6 +33,22 @@ class SyncStore(private val dir: File) {
             )
         }
 
+        val conflicts = ArrayList<SyncConflict>()
+        val kept = root.optJSONArray("conflicts") ?: JSONArray()
+        for (i in 0 until kept.length()) {
+            val row = kept.optJSONObject(i) ?: continue
+            val type = row.optString("type")
+            val id = row.optString("id")
+            if (type.isBlank() || id.isBlank()) continue
+            conflicts += SyncConflict(
+                type = type,
+                id = id,
+                local = row.optJSONObject("local"),
+                server = row.optJSONObject("server"),
+                at = row.optLong("at", 0L)
+            )
+        }
+
         return SyncState(
             baseUrl = root.optString("baseUrl", SyncState.DEFAULT_BASE_URL).ifBlank { SyncState.DEFAULT_BASE_URL },
             token = root.optString("token"),
@@ -42,7 +58,9 @@ class SyncStore(private val dir: File) {
             shopName = root.optString("shopName"),
             lastRev = root.optLong("lastRev", 0L),
             lastSyncAt = root.optLong("lastSyncAt", 0L),
-            pending = pending
+            shopRev = root.optLong("shopRev", 0L),
+            pending = pending,
+            conflicts = conflicts
         )
     }
 
@@ -56,6 +74,19 @@ class SyncStore(private val dir: File) {
             put("shopName", state.shopName)
             put("lastRev", state.lastRev)
             put("lastSyncAt", state.lastSyncAt)
+            put("shopRev", state.shopRev)
+            val kept = JSONArray()
+            for (c in state.conflicts) {
+                val row = JSONObject().apply {
+                    put("type", c.type)
+                    put("id", c.id)
+                    if (c.local != null) put("local", c.local)
+                    if (c.server != null) put("server", c.server)
+                    put("at", c.at)
+                }
+                kept.put(row)
+            }
+            put("conflicts", kept)
             val array = JSONArray()
             for (m in state.pending) {
                 val row = JSONObject().apply {

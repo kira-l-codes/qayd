@@ -39,12 +39,15 @@ import lb.kiral.qayd.Route
 import lb.kiral.qayd.Sound
 import lb.kiral.qayd.Tab
 import lb.kiral.qayd.data.Store
+import lb.kiral.qayd.data.SyncConflict
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.json.JSONArray
+import org.json.JSONObject
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
@@ -761,5 +764,60 @@ class ScreenTest {
         compose.waitForIdle()
         compose.onNodeWithTag("approx-total").assertExists()
         shot("42-customer-blocks-light")
+    }
+
+    /** Two edits the server turned down, so the conflict sheet has something real to show. */
+    private fun conflicted(): QaydState {
+        val state = seeded()
+        state.seedSession(
+            baseUrl = "https://qayd.test",
+            userName = "صاحب المحل",
+            shopName = "محل الهواتف",
+            conflicts = listOf(
+                SyncConflict(
+                    "customer", "c1",
+                    JSONObject().put("name", "أحمد صبّاح").put("phone", "70123456").put("account_no", 3),
+                    JSONObject().put("id", "c1").put("name", "أحمد صباح الحلبي").put("rev", 9).put("account_no", 3),
+                    1L
+                ),
+                SyncConflict(
+                    "shop", "shop",
+                    JSONObject().put("categories", JSONArray(listOf("أجهزة", "قطع"))).put("rate_lbp_per_usd", JSONObject.NULL),
+                    JSONObject().put("rev", 12).put("categories", JSONArray(listOf("أجهزة"))),
+                    2L
+                )
+            )
+        )
+        return state
+    }
+
+    @Test
+    fun theConflictsSheet() {
+        val state = conflicted()
+        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { ConflictsSheet(state, onDismiss = {}) } } }
+        shot("40-conflicts-dark")
+        compose.onNodeWithText("تعارض").assertExists()
+        compose.onNodeWithText("أحمد صبّاح", substring = true).assertExists()
+        compose.onNodeWithText("إعدادات المحل").assertExists()
+        compose.onNodeWithTag("conflict-reapply-0").performClick()
+        assertEquals(1, state.sync.conflicts.size)
+        assertTrue(state.sync.pending.any { it.id == "c1" && it.baseRev == 9L })
+    }
+
+    @Test
+    fun theConflictsSheetInPureBlack() {
+        val state = conflicted()
+        compose.setContent { QaydTheme(ThemeMode.OLED) { AppBackground { ConflictsSheet(state, onDismiss = {}) } } }
+        shot("41-conflicts-oled")
+        compose.onNodeWithText("نسختك", substring = true).assertExists()
+    }
+
+    @Test
+    fun theConflictsSheetInLight() {
+        val state = conflicted()
+        compose.setContent { QaydTheme(ThemeMode.LIGHT) { AppBackground { ConflictsSheet(state, onDismiss = {}) } } }
+        shot("42-conflicts-light")
+        compose.onNodeWithTag("conflict-dismiss-0").performClick()
+        assertEquals(1, state.sync.conflicts.size)
     }
 }
