@@ -648,10 +648,7 @@ fun CustomerScreen(state: QaydState, customerId: String) {
                 EntryRow(
                     entry = entry,
                     onClick = { if (!state.isEmployee) state.actionsForEntry = entry },
-                    onLongPress = { if (!state.isEmployee) state.actionsForEntry = entry },
-                    // «على الهاتف» / «وصل» / «ما وصل»: a movement that has not reached the server
-                    // says so on its own row, not only in a line at the top.
-                    sendState = state.sendState("entry", entry.id)
+                    onLongPress = { if (!state.isEmployee) state.actionsForEntry = entry }
                 )
             }
             if (timeline.isEmpty()) {

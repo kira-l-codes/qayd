@@ -121,32 +121,6 @@ class ScreenTest {
     }
 
     @Test
-    fun aMovementSaysWhetherItReachedTheServer() {
-        val state = seeded()
-        val ahmed = state.customers.first { it.name == "أحمد صبّاح" }.id
-        state.seedSession("https://qayd.test", "صاحب المحل", "محل الهواتف", emptyList())
-        val movements = state.entries.filter { it.customerId == ahmed }.sortedBy { it.createdAt }
-        // One landed, one is only on the phone, one failed on the way.
-        state.seedQueue(
-            listOf(
-                lb.kiral.qayd.data.PendingMutation("entry", "upsert", movements[1].id, 0L, null, "s1"),
-                lb.kiral.qayd.data.PendingMutation(
-                    "entry", "upsert", movements[2].id, 0L, null, "s1",
-                    attempts = 3,
-                    nextTryAt = System.currentTimeMillis() + 8_000L,
-                    problem = "ما في اتصال بالسيرفر — التعديلات محفوظة على الهاتف"
-                )
-            )
-        )
-        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { CustomerScreen(state, ahmed) } } }
-        // Every movement carries its own word: landed, still on the phone, or failed on the way.
-        compose.onAllNodesWithText("وصل", substring = true).onFirst().assertExists()
-        compose.onAllNodesWithText("على الهاتف", substring = true).onFirst().assertExists()
-        compose.onAllNodesWithText("ما وصل", substring = true).onFirst().assertExists()
-        shot("67-send-states")
-    }
-
-    @Test
     fun theHomePlace() {
         val state = seeded()
         compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { HomeShell(state) } } }

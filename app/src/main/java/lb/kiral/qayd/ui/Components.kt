@@ -90,9 +90,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -106,7 +103,6 @@ import lb.kiral.qayd.Entry
 import lb.kiral.qayd.EntryKind
 import lb.kiral.qayd.Ledger
 import lb.kiral.qayd.Money
-import lb.kiral.qayd.SendState
 import lb.kiral.qayd.QDate
 import lb.kiral.qayd.Sound
 import java.time.LocalDate
@@ -628,8 +624,7 @@ fun EntryRow(
     onClick: () -> Unit,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
-    customerName: String? = null,
-    sendState: SendState? = null
+    customerName: String? = null
 ) {
     val colors = Qayd.colors
     val isPayment = entry.kind == EntryKind.PAYMENT
@@ -677,22 +672,8 @@ fun EntryRow(
                     QDate.format(entry.date)
                 ).joinToString(" · ")
             }
-            val stateColour = when (sendState) {
-                SendState.SENT -> colors.faint
-                SendState.ON_PHONE -> colors.muted
-                SendState.FAILED -> colors.danger
-                null -> colors.faint
-            }
             Text(
-                if (sendState == null) {
-                    AnnotatedString(meta)
-                } else {
-                    buildAnnotatedString {
-                        append(meta)
-                        append(" · ")
-                        withStyle(SpanStyle(color = stateColour)) { append(sendState.label) }
-                    }
-                },
+                AnnotatedString(meta),
                 style = Type.small,
                 color = colors.faint,
                 maxLines = 1,

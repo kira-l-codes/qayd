@@ -33,16 +33,6 @@ import java.util.UUID
 /** The three places the app can be in, one tap apart on the floating bar. */
 enum class Tab { HOME, CUSTOMERS, DEBTS, REPORTS }
 
-/**
- * What happened to one movement: written on the phone only, taken by the server, or refused on the
- * way. «محفوظ» and «وصل» must never look the same.
- */
-enum class SendState(val label: String) {
-    ON_PHONE("على الهاتف"),
-    SENT("وصل"),
-    FAILED("ما وصل")
-}
-
 /** Where an entry screen was opened from, so saving returns him to the list he came from. */
 enum class EntryOrigin { CUSTOMER, DEBTS, HOME }
 
@@ -146,16 +136,6 @@ class QaydState(
             syncNow(announce = false)
         }
         backgroundSync = pushSoonJob
-    }
-
-    /**
-     * The state of one record's change, for the row to show. Null when the phone is not linked to a
-     * shop at all: there is nothing to be sent, so there is nothing to say.
-     */
-    fun sendState(type: String, id: String): SendState? {
-        if (!sync.signedIn) return null
-        val queued = sync.pending.firstOrNull { it.type == type && it.id == id } ?: return SendState.SENT
-        return if (queued.problem != null) SendState.FAILED else SendState.ON_PHONE
     }
 
     var showLogin by mutableStateOf(false)
@@ -269,7 +249,7 @@ class QaydState(
         )
         persist(ledger.copy(customers = ledger.customers + customer))
         queueUpsert("customer", customer.id, 0L, SyncLogic.customerPayload(customer))
-        message = "أُضيف الزبون"
+        message = savedOnThePhone()
         return true
     }
 
@@ -299,7 +279,7 @@ class QaydState(
     fun updateCustomer(customer: Customer) {
         persist(ledger.copy(customers = ledger.customers.map { if (it.id == customer.id) customer else it }))
         queueUpsert("customer", customer.id, customer.rev, SyncLogic.customerPayload(customer))
-        message = "حُفظ التعديل"
+        message = savedOnThePhone()
     }
 
     fun deleteCustomer(id: String) {
@@ -315,7 +295,7 @@ class QaydState(
             SyncLogic.enqueueCustomerDelete(it, id, doomed?.rev ?: 0L, doomedEntries.map { entry -> entry.id }, sync.shopId)
         }
         if (route is Route.Customer && (route as Route.Customer).id == id) route = Route.Home
-        message = "حُذف الزبون"
+        message = savedOnThePhone()
     }
 
     fun saveEntry(
@@ -345,11 +325,7 @@ class QaydState(
         persist(ledger.copy(entries = ledger.entries.filterNot { it.id == saved.id } + saved))
         queueUpsert("entry", saved.id, saved.rev, SyncLogic.entryPayload(saved))
         if (saved.category.isNotBlank()) rememberCategory(saved.category)
-        message = when {
-            existing != null -> "حُفظ التعديل"
-            kind == EntryKind.DEBT -> "سُجّل الدين"
-            else -> "سُجّلت الدفعة"
-        }
+        message = savedOnThePhone()
         return true
     }
 
@@ -357,7 +333,7 @@ class QaydState(
         val doomed = entry(id)
         persist(ledger.copy(entries = ledger.entries.filterNot { it.id == id }))
         queueDelete("entry", id, doomed?.rev ?: 0L)
-        message = "حُذفت الحركة"
+        message = savedOnThePhone()
     }
 
     /** The day he promised to pay by, or blank to take the promise back. */
@@ -366,7 +342,7 @@ class QaydState(
         val updated = customer.copy(promiseDate = date)
         persist(ledger.copy(customers = ledger.customers.map { if (it.id == customerId) updated else it }))
         queueUpsert("customer", customerId, updated.rev, SyncLogic.customerPayload(updated))
-        message = if (date.isBlank()) "أُزيل الوعد" else "حُفظ الوعد"
+        message = savedOnThePhone()
     }
 
     fun rememberCategory(name: String) {
@@ -511,6 +487,12 @@ class QaydState(
     }
 
     // ------------------------------------------------------------------ the server link
+
+    /**
+     * The word on a change he just made. Only the server's answer may say the change was saved:
+     * until then the phone says, in its own words, that the change is on the phone and still going up.
+     */
+    private fun savedOnThePhone(): String = "محفوظ على الهاتف — بينرفع لما يرجع النت"
 
     private fun rememberPending(update: (List<PendingMutation>) -> List<PendingMutation>) {
         // Kept even with no session: an edit made while signed out is pushed on the first sync after
@@ -719,6 +701,7 @@ class QaydState(
         inFlight = emptySet()
         var conflicts = 0
         var rejected = 0
+        var pushed = 0
         var shopNotice = false
         var failure: String? = null
         try {
@@ -739,6 +722,7 @@ class QaydState(
                 val lost = SyncLogic.conflictsFrom(batch, results, System.currentTimeMillis())
                 conflicts += lost.size
                 rejected += SyncLogic.refused(results).size
+                pushed += results.length()
                 val adopted = SyncLogic.adoptPushResults(ledger, batch, results)
                 if (adopted != ledger && store.saveLedger(adopted)) ledger = adopted
                 // Only the mutations the server answered leave the queue: a refused one is dropped
@@ -777,11 +761,13 @@ class QaydState(
             if (failure == null) {
                 sync = sync.copy(lastRev = latest, lastSyncAt = System.currentTimeMillis())
                 syncStore.save(sync)
-                if (announce || conflicts > 0 || rejected > 0 || shopNotice) {
+                // «تم الحفظ بنجاح» is said only here, once the server has taken the change.
+                if (announce || conflicts > 0 || rejected > 0 || shopNotice || pushed > 0) {
                     message = when {
                         shopNotice -> "تغيّرت إعدادات المحل من جهاز تاني"
                         conflicts > 0 -> "في تعديل تعارض مع جهاز تاني — نسختك محفوظة بـ«تعارض»"
                         rejected > 0 -> "في حركة ما قبلها السيرفر"
+                        pushed > 0 && sync.pending.isEmpty() -> "تم الحفظ بنجاح"
                         else -> "تمت المزامنة"
                     }
                 }

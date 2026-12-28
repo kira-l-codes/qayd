@@ -924,7 +924,8 @@ class SyncStateTest {
         assertEquals(1, queued.attempts)
         assertTrue(queued.nextTryAt > System.currentTimeMillis() - 5_000L)
         assertNotNull(queued.problem)
-        assertEquals(SendState.FAILED, state.sendState("customer", customerId))
+        // Nothing claims success while the change has not reached the server.
+        assertFalse(state.message.orEmpty().contains("تم الحفظ بنجاح"))
 
         // The network comes back. Nothing is pressed: the app's own retry timer goes.
         fake.pushError = null
@@ -934,7 +935,7 @@ class SyncStateTest {
         }
         assertTrue(state.sync.pending.isEmpty())
         assertNull(state.syncProblem)
-        assertEquals(SendState.SENT, state.sendState("customer", customerId))
+        assertEquals("تم الحفظ بنجاح", state.message)
         assertTrue(
             fake.pushed.any { batch -> (0 until batch.length()).any { batch.getJSONObject(it).getString("id") == customerId } }
         )
@@ -992,7 +993,29 @@ class SyncStateTest {
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
         state.backgroundSync?.join()
         assertTrue(state.sync.pending.isEmpty())
-        assertEquals(SendState.SENT, state.sendState("customer", customerId))
+        assertEquals("تم الحفظ بنجاح", state.message)
+    }
+
+    @Test
+    fun aChangeSaysItIsOnThePhoneUntilTheServerTakesIt() = runBlocking {
+        val fake = FakeTransport()
+        val state = newState(fake)
+        fake.pullResponse = { since -> pullResponse(rev = since, shop = shopJson(since)) }
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
+
+        // Offline: the phone says the truth, and never claims the change was saved.
+        fake.pushError = RuntimeException("offline")
+        assertTrue(state.addCustomer("كريم", "96170000009", ""))
+        assertEquals("محفوظ على الهاتف — بينرفع لما يرجع النت", state.message)
+        state.backgroundSync?.join()
+        assertFalse(state.message.orEmpty().contains("تم الحفظ بنجاح"))
+
+        // The server takes it: only now does the app say it was saved.
+        fake.pushError = null
+        waitForQueueToDrain(state)
+        assertEquals("تم الحفظ بنجاح", state.message)
+        assertNull(state.syncProblem)
     }
 
     @Test
