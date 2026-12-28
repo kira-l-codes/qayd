@@ -238,8 +238,11 @@ class ScreenTest {
         state.tab = Tab.CUSTOMERS
         var mode by mutableStateOf(ThemeMode.DARK)
         compose.setContent { QaydTheme(mode) { AppBackground { HomeShell(state) } } }
-        compose.mainClock.autoAdvance = false
+        // Scroll with the clock running, then freeze it for the picture: the pull-to-refresh
+        // indicator needs frames of its own, so a frozen clock cannot drive the scroll.
         compose.onNodeWithTag("customers-list").performScrollToIndex(7)
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
         compose.mainClock.advanceTimeBy(1000)
         shot("11-customers-scrolled-dark")
         compose.runOnIdle { mode = ThemeMode.OLED }

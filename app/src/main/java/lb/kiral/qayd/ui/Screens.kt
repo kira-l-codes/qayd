@@ -404,7 +404,11 @@ private fun CustomersTab(state: QaydState) {
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    PullToRefreshBox(
+        isRefreshing = state.syncing,
+        onRefresh = { state.syncNowInBackground(announce = false) },
+        modifier = Modifier.fillMaxSize()
+    ) {
         LazyColumn(
             state = listState,
             modifier = Modifier
