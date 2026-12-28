@@ -29,7 +29,8 @@ class SyncStore(private val dir: File) {
                 op = op,
                 id = id,
                 baseRev = row.optLong("base_rev", 0L),
-                data = row.optJSONObject("data")
+                data = row.optJSONObject("data"),
+                shop = row.optString("shop")
             )
         }
 
@@ -56,6 +57,7 @@ class SyncStore(private val dir: File) {
             userEmail = root.optString("userEmail"),
             role = root.optString("role"),
             shopName = root.optString("shopName"),
+            shopId = root.optString("shopId"),
             lastRev = root.optLong("lastRev", 0L),
             lastSyncAt = root.optLong("lastSyncAt", 0L),
             shopRev = root.optLong("shopRev", 0L),
@@ -72,6 +74,7 @@ class SyncStore(private val dir: File) {
             put("userEmail", state.userEmail)
             put("role", state.role)
             put("shopName", state.shopName)
+            put("shopId", state.shopId)
             put("lastRev", state.lastRev)
             put("lastSyncAt", state.lastSyncAt)
             put("shopRev", state.shopRev)
@@ -95,6 +98,7 @@ class SyncStore(private val dir: File) {
                     put("id", m.id)
                     put("base_rev", m.baseRev)
                     if (m.data != null) put("data", m.data)
+                    put("shop", m.shop)
                 }
                 array.put(row)
             }

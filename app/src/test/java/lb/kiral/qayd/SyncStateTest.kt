@@ -128,18 +128,19 @@ class SyncStateTest {
         }
 
     @Test
-    fun editsAndDeletesMadeWhileSignedOutAreKeptForTheNextSync() = runBlocking {
+    fun editsMadeWithNoSessionAreKeptForTheNextSync() = runBlocking {
         val fake = FakeTransport()
         val state = newState(fake)
-        state.addCustomer("أحمد", "96170000001", "")
-        val id = state.customers.first().id
         assertFalse(state.signedIn)
 
         // Made before there is any account: still queued, and still there after a restart.
-        assertEquals(1, state.sync.pending.size)
-        assertEquals(1, SyncStore(dir).load().pending.size)
-
+        state.addCustomer("أحمد", "96170000001", "")
+        val id = state.customers.first().id
         state.saveEntry(id, EntryKind.DEBT, 7000L, Currency.USD, "2026-12-02", "")
+
+        assertEquals(2, state.sync.pending.size)
+        assertEquals(2, SyncStore(dir).load().pending.size)
+
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
         fake.pullResponse = { since ->
             if (since == 0L) {
@@ -154,19 +155,10 @@ class SyncStateTest {
             }
         }
         state.syncNow(announce = false)
-        assertEquals(1L, state.entries.first().rev)
 
-        // A delete made with no session used to vanish on the next pull; it is queued instead.
-        val entryId = state.entries.firstOrNull()?.id
-        assertNotNull(entryId)
-        state.signOut()
-        assertFalse(state.signedIn)
-        state.deleteEntry(entryId!!)
-        val queued = state.sync.pending.single()
-        assertEquals("entry", queued.type)
-        assertEquals("delete", queued.op)
-        assertEquals(1L, queued.baseRev)
-        assertEquals(1, SyncStore(dir).load().pending.size)
+        val pushedIds = fake.pushed.flatMap { batch -> (0 until batch.length()).map { batch.getJSONObject(it).getString("id") } }
+        assertTrue(pushedIds.contains(id))
+        assertEquals(1L, state.customer(id)!!.rev)
     }
 
     @Test
@@ -421,7 +413,7 @@ class SyncStateTest {
     }
 
     @Test
-    fun signOutForgetsTheSessionAndKeepsTheLedger() = runBlocking {
+    fun signOutForgetsTheSessionAndTheShop() = runBlocking {
         val fake = FakeTransport()
         val state = newState(fake)
         state.addCustomer("أحمد", "", "")
@@ -431,29 +423,18 @@ class SyncStateTest {
             else pullResponse(rev = 1, shop = shopJson(1))
         }
         assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        assertEquals(1, state.customers.size)
 
         state.signOut()
 
         assertEquals(listOf("tok-1"), fake.logoutCalls)
         assertFalse(state.signedIn)
         assertFalse(state.isEmployee)
+        // The shop leaves the phone with the session: nothing of it stays behind.
         assertTrue(state.sync.pending.isEmpty())
-        assertEquals(1, state.customers.size)
+        assertTrue(state.customers.isEmpty())
         assertEquals("", SyncStore(dir).load().token)
-        assertEquals("أحمد", Store(dir).loadLedger().customers.first().name)
-
-        // Edited while signed out, then linked again: the edit is queued against the revision the
-        // record already has, so it is applied unless the server has a newer copy.
-        state.updateCustomer(state.customer(id)!!.copy(name = "بعد الخروج"))
-        assertEquals(1, state.sync.pending.size)
-        assertEquals(1L, state.sync.pending.single().baseRev)
-        fake.pushed.clear()
-        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
-
-        val resent = fake.pushed.first().getJSONObject(0)
-        assertEquals("customer", resent.getString("type"))
-        assertEquals(1L, resent.getLong("base_rev"))
-        assertEquals("بعد الخروج", resent.getJSONObject("data").getString("name"))
+        assertTrue(Store(dir).loadLedger().customers.isEmpty())
     }
 
     // ---------------------------------------------------------------- the nine items of issue #1
@@ -653,5 +634,145 @@ class SyncStateTest {
 
         assertFalse(state.signedIn)
         assertEquals("", SyncStore(dir).load().token)
+    }
+
+    // ---------------------------------------------------------------- the shop owns the data
+
+    /** Signs in, puts one customer and one debt on the phone, and syncs them up. */
+    private suspend fun seedShopA(fake: FakeTransport, state: QaydState): Pair<String, String> {
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.addCustomer("زبون المحل الأول", "96170000001", "")
+        val customerId = state.customers.first().id
+        state.saveEntry(customerId, EntryKind.DEBT, 30000L, Currency.USD, "2026-12-02", "")
+        val entryId = state.entries.first().id
+        fake.pullResponse = { since ->
+            if (since == 0L) {
+                pullResponse(
+                    rev = 7,
+                    shop = shopJson(7),
+                    customers = listOf(wireCustomer(customerId, "زبون المحل الأول", 6)),
+                    entries = listOf(wireEntry(entryId, customerId, 30000L, 7))
+                )
+            } else {
+                pullResponse(rev = 7, shop = shopJson(7))
+            }
+        }
+        state.syncNow(announce = false)
+        assertEquals(7L, state.sync.lastRev)
+        return customerId to entryId
+    }
+
+    @Test
+    fun signingOutForgetsEverythingTheShopLeftOnThePhone() = runBlocking {
+        val fake = FakeTransport()
+        val state = newState(fake)
+        seedShopA(fake, state)
+        state.setRate(95000L)
+        state.addCategory("سلفة")
+
+        state.signOut()
+
+        assertTrue(state.customers.isEmpty())
+        assertTrue(state.entries.isEmpty())
+        assertTrue(Store(dir).loadLedger().customers.isEmpty())
+        assertTrue(Store(dir).loadLedger().entries.isEmpty())
+        // The cursor, the identity and what came from the shop's settings go too.
+        assertEquals(0L, state.sync.lastRev)
+        assertEquals("", state.sync.shopId)
+        assertEquals("", state.sync.shopName)
+        assertEquals(0L, state.settings.rateLbpPerUsd)
+        assertEquals(Settings.DEFAULT_CATEGORIES, state.settings.categories)
+        assertEquals(0L, SyncStore(dir).load().lastRev)
+        assertFalse(state.signedIn)
+    }
+
+    @Test
+    fun aSecondShopNeverSeesTheFirstShopsRows() = runBlocking {
+        val fake = FakeTransport()
+        val state = newState(fake)
+        val (customerA, entryA) = seedShopA(fake, state)
+        state.signOut()
+
+        // The same phone, a different shop.
+        fake.loginResult.getJSONObject("shop").put("id", "s2")
+        fake.loginResult.getJSONObject("shop").put("name", "محل عدنان")
+        val sinceSeen = mutableListOf<Long>()
+        fake.pushed.clear()
+        fake.pullResponse = { since ->
+            sinceSeen += since
+            pullResponse(rev = 2, shop = shopJson(2), customers = listOf(wireCustomer("b1", "زبون المحل التاني", 2)))
+        }
+        assertTrue(state.signIn("https://qayd.test", "other@qayd.test", "pw", "Pixel"))
+
+        // Nothing of A went up, nothing of A is on screen, and B was pulled from zero.
+        val pushedIds = fake.pushed.flatMap { batch -> (0 until batch.length()).map { batch.getJSONObject(it).getString("id") } }
+        assertFalse(pushedIds.contains(customerA))
+        assertFalse(pushedIds.contains(entryA))
+        assertEquals(listOf(0L), sinceSeen.take(1))
+        assertFalse(state.customers.any { it.id == customerA })
+        assertFalse(state.entries.any { it.id == entryA })
+        assertEquals("s2", state.sync.shopId)
+        assertTrue(state.customers.any { it.id == "b1" })
+        assertEquals(2L, state.sync.lastRev)
+    }
+
+    @Test
+    fun goingBackToTheFirstShopBringsItsDataFromTheServer() = runBlocking {
+        val fake = FakeTransport()
+        val state = newState(fake)
+        val (customerA, _) = seedShopA(fake, state)
+        state.signOut()
+
+        fake.loginResult.getJSONObject("shop").put("id", "s2")
+        fake.pullResponse = { pullResponse(rev = 2, shop = shopJson(2), customers = listOf(wireCustomer("b1", "زبون المحل التاني", 2))) }
+        assertTrue(state.signIn("https://qayd.test", "other@qayd.test", "pw", "Pixel"))
+        state.signOut()
+
+        // Back to A: the rows come down from the server, not from a leftover copy on the phone.
+        fake.loginResult.getJSONObject("shop").put("id", "s1")
+        fake.pullResponse = { since ->
+            if (since == 0L) {
+                pullResponse(rev = 9, shop = shopJson(9), customers = listOf(wireCustomer(customerA, "زبون المحل الأول", 8)))
+            } else {
+                pullResponse(rev = 9, shop = shopJson(9))
+            }
+        }
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+
+        assertEquals("s1", state.sync.shopId)
+        assertEquals(listOf(customerA), state.customers.map { it.id })
+        assertEquals(8L, state.customer(customerA)!!.rev)
+        assertEquals(9L, state.sync.lastRev)
+    }
+
+    @Test
+    fun aPhoneKilledBetweenLogoutAndLoginFindsNothingOfTheShop() = runBlocking {
+        val fake = FakeTransport()
+        val state = newState(fake)
+        seedShopA(fake, state)
+        state.signOut()
+
+        // A fresh state over the same files is the app after a kill.
+        val again = newState(fake)
+        assertTrue(again.customers.isEmpty())
+        assertTrue(again.entries.isEmpty())
+        assertFalse(again.signedIn)
+        assertEquals("", again.sync.shopId)
+        assertEquals(0L, again.sync.lastRev)
+    }
+
+    @Test
+    fun aPhoneThatWasNeverLinkedKeepsItsOwnDataForTheFirstShopItJoins() = runBlocking {
+        val fake = FakeTransport()
+        val state = newState(fake)
+        state.addCustomer("زبون قبل الربط", "", "")
+        val id = state.customers.first().id
+
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+
+        // First link: what he wrote before he had an account goes up to the shop he chose.
+        val pushedIds = fake.pushed.flatMap { batch -> (0 until batch.length()).map { batch.getJSONObject(it).getString("id") } }
+        assertTrue(pushedIds.contains(id))
+        assertTrue(state.customers.any { it.id == id })
     }
 }

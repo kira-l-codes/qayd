@@ -14,7 +14,12 @@ data class PendingMutation(
     val op: String,            // upsert | delete
     val id: String,
     val baseRev: Long,         // the revision the change was written against; 0 for a record the server never saw
-    val data: JSONObject? = null
+    val data: JSONObject? = null,
+    /**
+     * The shop this change belongs to. A change made under one shop is never sent to another: the
+     * queue is filtered against the signed-in shop before anything is pushed.
+     */
+    val shop: String = ""
 )
 
 /**
@@ -37,6 +42,8 @@ data class SyncState(
     val userEmail: String = "",
     val role: String = "",
     val shopName: String = "",
+    /** The shop this phone is linked to. The local ledger belongs to this id and to no other. */
+    val shopId: String = "",
     val lastRev: Long = 0L,
     val lastSyncAt: Long = 0L,
     /** The shop's own revision the phone last applied its settings from, so an old page never wins. */
@@ -107,11 +114,12 @@ object SyncLogic {
         type: String,
         id: String,
         baseRev: Long,
-        data: JSONObject
+        data: JSONObject,
+        shop: String = ""
     ): List<PendingMutation> {
         val existing = pending.firstOrNull { it.id == id }
         val keepBase = existing?.baseRev ?: baseRev
-        return pending.filterNot { it.id == id } + PendingMutation(type, "upsert", id, keepBase, data)
+        return pending.filterNot { it.id == id } + PendingMutation(type, "upsert", id, keepBase, data, shop)
     }
 
     /** A record the server never saw is just forgotten; a synced one queues a delete. */
@@ -119,11 +127,12 @@ object SyncLogic {
         pending: List<PendingMutation>,
         type: String,
         id: String,
-        baseRev: Long
+        baseRev: Long,
+        shop: String = ""
     ): List<PendingMutation> {
         val rest = pending.filterNot { it.id == id }
         if (baseRev <= 0L) return rest
-        return rest + PendingMutation(type, "delete", id, baseRev, null)
+        return rest + PendingMutation(type, "delete", id, baseRev, null, shop)
     }
 
     /**
@@ -134,12 +143,17 @@ object SyncLogic {
         pending: List<PendingMutation>,
         customerId: String,
         baseRev: Long,
-        entryIds: List<String>
+        entryIds: List<String>,
+        shop: String = ""
     ): List<PendingMutation> {
         val rest = pending.filterNot { it.id == customerId || (it.type == "entry" && it.id in entryIds) }
         if (baseRev <= 0L) return rest
-        return rest + PendingMutation("customer", "delete", customerId, baseRev, null)
+        return rest + PendingMutation("customer", "delete", customerId, baseRev, null, shop)
     }
+
+    /** The part of the queue that belongs to the signed-in shop; anything else is dropped. */
+    fun forShop(pending: List<PendingMutation>, shopId: String): List<PendingMutation> =
+        pending.filter { it.shop.isBlank() || it.shop == shopId }
 
     /**
      * The settings block of a pull. A missing or null rate means "keep the one I have"; an empty

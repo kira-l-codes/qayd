@@ -233,7 +233,7 @@ class QaydState(
             )
         )
         rememberPending {
-            SyncLogic.enqueueCustomerDelete(it, id, doomed?.rev ?: 0L, doomedEntries.map { entry -> entry.id })
+            SyncLogic.enqueueCustomerDelete(it, id, doomed?.rev ?: 0L, doomedEntries.map { entry -> entry.id }, sync.shopId)
         }
         if (route is Route.Customer && (route as Route.Customer).id == id) route = Route.Home
         message = "حُذف الزبون"
@@ -454,17 +454,41 @@ class QaydState(
     }
 
     private fun queueUpsert(type: String, id: String, baseRev: Long, data: JSONObject) {
-        rememberPending { SyncLogic.enqueueUpsert(it, type, id, baseRev, data) }
+        rememberPending { SyncLogic.enqueueUpsert(it, type, id, baseRev, data, sync.shopId) }
     }
 
     private fun queueDelete(type: String, id: String, baseRev: Long) {
-        rememberPending { SyncLogic.enqueueDelete(it, type, id, baseRev) }
+        rememberPending { SyncLogic.enqueueDelete(it, type, id, baseRev, sync.shopId) }
     }
 
     /**
      * Links the phone to the shop's server account. Everything already on the phone is queued as a
      * new record first, so the first sync saves local data before it pulls anything.
      */
+    /**
+     * Forgets every trace of the shop that was on this phone: its ledger, its cursor, the settings
+     * that came from it, the queue and the conflicts. The address he chose to talk to stays, and so
+     * does the theme, because neither belongs to a shop.
+     */
+    private fun forgetTheShop() {
+        if (ledger.customers.isNotEmpty() || ledger.entries.isNotEmpty()) {
+            store.saveLedger(Ledger())
+            ledger = Ledger()
+        }
+        val fresh = Settings(
+            theme = settings.theme,
+            lastExportAt = settings.lastExportAt,
+            dismissedUpdate = settings.dismissedUpdate,
+            serverUrl = settings.serverUrl
+        )
+        if (fresh != settings) {
+            store.saveSettings(fresh)
+            settings = fresh
+        }
+        sync = SyncState(baseUrl = sync.baseUrl)
+        syncStore.save(sync)
+    }
+
     suspend fun signIn(baseUrl: String, email: String, password: String, deviceName: String): Boolean {
         if (syncing) return false
         // A password sent over a plain connection is a password given away on the way.
@@ -483,9 +507,18 @@ class QaydState(
             val user = response.optJSONObject("user")
             val shop = response.optJSONObject("shop")
             val base = baseUrl.trim().trimEnd('/').ifBlank { SyncState.DEFAULT_BASE_URL }
+            val shopId = shop?.optString("id").orEmpty()
+            // The ledger on the phone belongs to the shop that was linked to it. Signing into a
+            // different shop throws it away before anything is written, so nothing of one shop can
+            // ever be pushed to, or shown under, another. A phone that was never linked keeps its
+            // data: that is the shopkeeper's first entry, and it goes up to the shop he signs into.
+            val previousShop = sync.shopId
+            if (previousShop.isNotBlank() && shopId.isNotBlank() && previousShop != shopId) {
+                forgetTheShop()
+            }
             val pending = ArrayList<PendingMutation>()
-            for (c in ledger.customers) pending += PendingMutation("customer", "upsert", c.id, c.rev, SyncLogic.customerPayload(c))
-            for (e in ledger.entries) pending += PendingMutation("entry", "upsert", e.id, e.rev, SyncLogic.entryPayload(e))
+            for (c in ledger.customers) pending += PendingMutation("customer", "upsert", c.id, c.rev, SyncLogic.customerPayload(c), shopId)
+            for (e in ledger.entries) pending += PendingMutation("entry", "upsert", e.id, e.rev, SyncLogic.entryPayload(e), shopId)
             if (base != settings.serverUrl) {
                 settings = settings.copy(serverUrl = base)
                 store.saveSettings(settings)
@@ -497,6 +530,7 @@ class QaydState(
                 userEmail = user?.optString("email") ?: email.trim(),
                 role = user?.optString("role") ?: "employee",
                 shopName = shop?.optString("name") ?: "",
+                shopId = shopId,
                 lastRev = 0L,
                 pending = pending
             )
@@ -528,14 +562,10 @@ class QaydState(
         if (session.signedIn) {
             runCatching { transport.logout(session.baseUrl, session.token) }
         }
-        sync = SyncState(
-            baseUrl = session.baseUrl,
-            shopRev = session.shopRev,
-            pending = session.pending,
-            conflicts = session.conflicts
-        )
-        syncStore.save(sync)
-        message = "تم تسجيل الخروج — البيانات بتضل على الهاتف"
+        // Signing out takes the shop off the phone with it: the next person to sign in here must
+        // not find a single row of it, and the first pull for them starts from zero.
+        forgetTheShop()
+        message = "تم تسجيل الخروج"
     }
 
     /** Puts the owner's version back on top of the server's copy, at the revision it holds now. */
@@ -593,6 +623,12 @@ class QaydState(
         var shopNotice = false
         var failure: String? = null
         try {
+            // A change made under another shop is never sent to this one.
+            val mine = SyncLogic.forShop(sync.pending, sync.shopId)
+            if (mine.size != sync.pending.size) {
+                sync = sync.copy(pending = mine)
+                syncStore.save(sync)
+            }
             while (sync.pending.isNotEmpty()) {
                 val batch = sync.pending.take(200)
                 val response = transport.push(sync.baseUrl, sync.token, SyncLogic.mutationsArray(batch))
