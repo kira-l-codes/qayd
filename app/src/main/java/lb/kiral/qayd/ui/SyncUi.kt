@@ -1,11 +1,13 @@
 package lb.kiral.qayd.ui
 
 import android.os.Build
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,13 +42,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import lb.kiral.qayd.Currency
+import lb.kiral.qayd.R
 import lb.kiral.qayd.Money
 import lb.kiral.qayd.data.SyncConflict
 import org.json.JSONObject
@@ -90,11 +97,7 @@ fun LoginScreen(state: QaydState, dismissible: Boolean = true) {
             verticalArrangement = Arrangement.Center
         ) {
             Spacer(Modifier.height(24.dp))
-            Text(
-                "قيد",
-                style = Type.display.copy(fontSize = 54.sp, lineHeight = 66.sp, letterSpacing = (-0.5).sp),
-                color = colors.text
-            )
+            Wordmark()
             Spacer(Modifier.height(10.dp))
             Box(Modifier.width(44.dp).height(2.dp).background(colors.mint))
             Spacer(Modifier.height(14.dp))
@@ -154,6 +157,22 @@ fun LoginScreen(state: QaydState, dismissible: Boolean = true) {
             }
         }
     }
+}
+
+/**
+ * The wordmark. It is a shape, not a string: the letters are outlined from Cairo Bold into a vector
+ * drawable, so no font, width, locale or font-scale setting can reflow it into stacked letters.
+ * The mint rule under it is part of the lockup.
+ */
+@Composable
+fun Wordmark(modifier: Modifier = Modifier, height: Dp = 52.dp) {
+    Image(
+        painter = painterResource(R.drawable.qayd_mark),
+        contentDescription = "قيد",
+        modifier = modifier
+            .height(height)
+            .testTag("login-mark")
+    )
 }
 
 @Composable

@@ -834,7 +834,7 @@ class ScreenTest {
         compose.onNodeWithTag("login-email").assertExists()
         compose.onNodeWithTag("login-password").assertExists()
         compose.onNodeWithTag("login-submit").assertExists()
-        compose.onNodeWithText("قيد").assertExists()
+        compose.onNodeWithContentDescription("قيد").assertExists()
         // "made by Kira" in Latin, isolated so the RTL page cannot reorder it.
         compose.onNodeWithTag("login-credit").assertTextContains("\u2066made by Kira\u2069")
         // No address to type, and no way out of the door into the app behind it.
@@ -901,5 +901,46 @@ class ScreenTest {
         compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { CustomerScreen(state, id) } } }
         compose.waitForIdle()
         compose.onNodeWithText("حذف الزبون").assertExists()
+    }
+
+    // ---------------------------------------------------------------- the wordmark at any width
+
+    /** The mark is one horizontal word: wider than it is tall, and the text is still «قيد». */
+    private fun assertTheMarkIsOneLine() {
+        val bounds = compose.onNodeWithTag("login-mark").fetchSemanticsNode().boundsInRoot
+        assertTrue("the mark is taller than it is wide: $bounds", bounds.width > bounds.height)
+        // It is an image, not a string: no text node carries the wordmark any more.
+        compose.onAllNodesWithText("قيد").assertCountEquals(0)
+        compose.onNodeWithContentDescription("قيد").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xxhdpi")
+    fun theMarkIsOneLineOnANarrowPhone() {
+        val state = seeded()
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.waitForIdle()
+        assertTheMarkIsOneLine()
+        shot("54-signin-360")
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h480dp-xhdpi")
+    fun theMarkIsOneLineOnTheNarrowestPhone() {
+        val state = seeded()
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.waitForIdle()
+        assertTheMarkIsOneLine()
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xxhdpi")
+    fun theMarkIsOneLineWithALargeFontScale() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
+        val state = seeded()
+        compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false) } }
+        compose.waitForIdle()
+        assertTheMarkIsOneLine()
+        shot("55-signin-360-large-font")
     }
 }
