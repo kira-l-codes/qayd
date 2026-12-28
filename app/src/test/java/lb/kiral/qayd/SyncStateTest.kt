@@ -78,6 +78,17 @@ class SyncStateTest {
         }
     }
 
+    /**
+     * Waits the way the app does: a change that just failed waits its backoff, and the app's own
+     * retry timer brings the queue back. Nothing is pressed here.
+     */
+    private suspend fun waitForQueueToDrain(state: QaydState, timeoutMs: Long = 20_000L) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (state.sync.pending.isNotEmpty() && System.currentTimeMillis() < deadline) {
+            kotlinx.coroutines.delay(100)
+        }
+    }
+
     private fun newState(fake: FakeTransport): QaydState {
         val store = Store(dir)
         val state = QaydState(store, SyncStore(store.dir), fake)
@@ -363,10 +374,10 @@ class SyncStateTest {
         assertEquals("أحمد", Store(dir).loadLedger().customers.first().name)
         assertEquals(1, SyncStore(dir).load().pending.size)
 
-        // When the network comes back the same queue goes through.
+        // When the network comes back the same queue goes through, on the app's own retry timer.
         fake.pushError = null
         fake.pullResponse = { pullResponse(rev = 1, shop = shopJson(1), customers = listOf(wireCustomer(id, "أحمد", 1))) }
-        state.syncNow(announce = false)
+        waitForQueueToDrain(state)
         assertTrue(state.sync.pending.isEmpty())
         assertEquals(1L, state.customer(id)!!.rev)
     }
@@ -882,15 +893,106 @@ class SyncStateTest {
         assertTrue(state.sync.pending.any { it.id == customerId })
         assertNotNull(state.syncProblem)
 
-        // The network comes back: the network callback calls exactly this.
+        // The network comes back: the network callback calls exactly this, and the retry timer follows.
         fake.pushError = null
         state.autoSync().join()
-        state.backgroundSync?.join()
+        waitForQueueToDrain(state)
         assertTrue(state.sync.pending.isEmpty())
         assertNull(state.syncProblem)
         assertTrue(
             fake.pushed.any { batch -> (0 until batch.length()).any { batch.getJSONObject(it).getString("id") == customerId } }
         )
+    }
+
+    // -------------------------------------------------- a failed change waits, then goes on its own
+
+    @Test
+    fun aFailedChangeWaitsThenGoesUpOnItsOwnWithNoPress() = runBlocking {
+        val fake = FakeTransport()
+        val state = newState(fake)
+        fake.pullResponse = { since -> pullResponse(rev = since, shop = shopJson(since)) }
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
+
+        fake.pushError = RuntimeException("offline")
+        assertTrue(state.addCustomer("سامر", "96170000006", ""))
+        val customerId = state.customers.first().id
+        state.backgroundSync?.join()
+
+        // The change is still his, one attempt further on, and says on its row that it has not gone.
+        val queued = state.sync.pending.first { it.id == customerId }
+        assertEquals(1, queued.attempts)
+        assertTrue(queued.nextTryAt > System.currentTimeMillis() - 5_000L)
+        assertNotNull(queued.problem)
+        assertEquals(SendState.FAILED, state.sendState("customer", customerId))
+
+        // The network comes back. Nothing is pressed: the app's own retry timer goes.
+        fake.pushError = null
+        val deadline = System.currentTimeMillis() + 15_000L
+        while (state.sync.pending.isNotEmpty() && System.currentTimeMillis() < deadline) {
+            kotlinx.coroutines.delay(200)
+        }
+        assertTrue(state.sync.pending.isEmpty())
+        assertNull(state.syncProblem)
+        assertEquals(SendState.SENT, state.sendState("customer", customerId))
+        assertTrue(
+            fake.pushed.any { batch -> (0 until batch.length()).any { batch.getJSONObject(it).getString("id") == customerId } }
+        )
+    }
+
+    @Test
+    fun theSamePushSentTwiceCarriesTheSameIdAndTheSameContents() = runBlocking {
+        val fake = FakeTransport()
+        val state = newState(fake)
+        fake.pullResponse = { since -> pullResponse(rev = since, shop = shopJson(since)) }
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
+
+        // The answer never comes back: the phone cannot tell "never arrived" from "arrived, reply
+        // lost", so it sends the identical change again. Same id, same contents, so the server's
+        // replay rule makes the second one a no-op instead of a second debt.
+        fake.pushError = RuntimeException("tunnel")
+        assertTrue(state.addCustomer("رامي", "96170000007", ""))
+        val customerId = state.customers.first().id
+        state.backgroundSync?.join()
+        val firstTry = fake.pushed.last().getJSONObject(0)
+
+        fake.pushError = null
+        state.autoSync().join()
+        waitForQueueToDrain(state)
+
+        val sentAgain = fake.pushed.drop(fake.pushed.size - 1).flatMap { batch -> (0 until batch.length()).map { batch.getJSONObject(it) } }
+            .firstOrNull { it.getString("id") == customerId }
+            ?: fake.pushed.flatMap { batch -> (0 until batch.length()).map { batch.getJSONObject(it) } }
+                .last { it.getString("id") == customerId }
+        assertEquals(customerId, sentAgain.getString("id"))
+        assertEquals(firstTry.getJSONObject("data").toString(), sentAgain.getJSONObject("data").toString())
+        assertEquals(0L, sentAgain.getLong("base_rev"))
+        assertTrue(state.sync.pending.isEmpty())
+    }
+
+    @Test
+    fun a401KeepsTheQueueAndItDrainsAfterHeSignsInAgain() = runBlocking {
+        val fake = FakeTransport()
+        val state = newState(fake)
+        fake.pullResponse = { since -> pullResponse(rev = since, shop = shopJson(since)) }
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
+
+        fake.pushError = SyncHttpException(401, "Unauthenticated.")
+        assertTrue(state.addCustomer("جورج", "96170000008", ""))
+        val customerId = state.customers.first().id
+        state.backgroundSync?.join()
+
+        assertFalse(state.signedIn)
+        assertTrue(state.sync.pending.any { it.id == customerId })
+
+        // Signing in again drains it, and the row stops saying it is only on the phone.
+        fake.pushError = null
+        assertTrue(state.signIn("https://qayd.test", "owner@qayd.test", "pw", "Pixel"))
+        state.backgroundSync?.join()
+        assertTrue(state.sync.pending.isEmpty())
+        assertEquals(SendState.SENT, state.sendState("customer", customerId))
     }
 
     @Test

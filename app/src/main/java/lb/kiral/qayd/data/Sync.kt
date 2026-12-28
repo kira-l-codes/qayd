@@ -19,7 +19,13 @@ data class PendingMutation(
      * The shop this change belongs to. A change made under one shop is never sent to another: the
      * queue is filtered against the signed-in shop before anything is pushed.
      */
-    val shop: String = ""
+    val shop: String = "",
+    /** How many times sending this change has failed on the way to the server. */
+    val attempts: Int = 0,
+    /** The first moment it is worth trying again; 0 means now. */
+    val nextTryAt: Long = 0L,
+    /** Why it is not sent, when the last try failed. */
+    val problem: String? = null
 )
 
 /**
@@ -86,6 +92,42 @@ class SyncHttpException(val code: Int, message: String) : Exception(message)
  * folded into the phone's ledger. The contract is `contracts/api.md` in the server repo.
  */
 object SyncLogic {
+
+    /**
+     * How long to wait before the next try: a second, then double, up to a minute, with a small
+     * random spread so a shop's phones coming back after an outage do not all knock at once.
+     */
+    fun backoffMs(attempts: Int, spread: Double = Math.random()): Long {
+        val step = (attempts - 1).coerceIn(0, 6)
+        val base = (1000L shl step).coerceAtMost(MAX_WAIT_MS)
+        return ((base * (0.85 + spread * 0.3)).toLong()).coerceIn(1000L, MAX_WAIT_MS)
+    }
+
+    /** The changes that are due now, in queue order. A fresh change is due at once. */
+    fun readyToSend(pending: List<PendingMutation>, now: Long): List<PendingMutation> =
+        pending.filter { it.nextTryAt <= now }
+
+    /** When the queue next deserves a try, or 0 when there is nothing waiting. */
+    fun nextTryAt(pending: List<PendingMutation>): Long = pending.minOfOrNull { it.nextTryAt } ?: 0L
+
+    /**
+     * A failed try leaves the change in the queue with one more attempt on it and a later moment to
+     * try again, so one bad connection never loses a movement.
+     */
+    fun afterFailure(
+        pending: List<PendingMutation>,
+        tried: Set<String>,
+        now: Long,
+        problem: String,
+        spread: Double = Math.random()
+    ): List<PendingMutation> = pending.map { m ->
+        if (m.id in tried) {
+            val attempts = m.attempts + 1
+            m.copy(attempts = attempts, nextTryAt = now + backoffMs(attempts, spread), problem = problem)
+        } else {
+            m
+        }
+    }
 
     fun customerPayload(c: Customer): JSONObject = JSONObject().apply {
         put("name", c.name)
@@ -323,3 +365,6 @@ object SyncLogic {
         return Ledger(customers = customers, entries = entries).ordered()
     }
 }
+
+/** The longest a change waits before another try. */
+const val MAX_WAIT_MS = 60_000L

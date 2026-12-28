@@ -220,4 +220,14 @@ class SyncLogicTest {
         assertFalse(File(dir, "qayd.json").exists()) // never mixed with the ledger file
         dir.deleteRecursively()
     }
+
+    @Test
+    fun theWaitBetweenTriesGrowsAndIsCapped() {
+        val waits = (1..8).map { SyncLogic.backoffMs(it, spread = 0.5) }
+        assertEquals(listOf(1000L, 2000L, 4000L, 8000L, 16000L, 32000L, 60000L, 60000L), waits)
+        // The spread moves it a little either way, and never past the cap or under a second.
+        assertEquals(1000L, SyncLogic.backoffMs(1, spread = 0.0))
+        assertEquals(1150L, SyncLogic.backoffMs(1, spread = 1.0))
+        assertEquals(60_000L, SyncLogic.backoffMs(9, spread = 1.0))
+    }
 }

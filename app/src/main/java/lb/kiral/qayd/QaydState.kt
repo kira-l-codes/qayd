@@ -33,6 +33,16 @@ import java.util.UUID
 /** The three places the app can be in, one tap apart on the floating bar. */
 enum class Tab { HOME, CUSTOMERS, DEBTS, REPORTS }
 
+/**
+ * What happened to one movement: written on the phone only, taken by the server, or refused on the
+ * way. «محفوظ» and «وصل» must never look the same.
+ */
+enum class SendState(val label: String) {
+    ON_PHONE("على الهاتف"),
+    SENT("وصل"),
+    FAILED("ما وصل")
+}
+
 /** Where an entry screen was opened from, so saving returns him to the list he came from. */
 enum class EntryOrigin { CUSTOMER, DEBTS, HOME }
 
@@ -119,6 +129,11 @@ class QaydState(
 
     private var pushSoonJob: Job? = null
 
+    /** The changes a failed request was carrying, so exactly those take the backoff. */
+    private var inFlight: Set<String> = emptySet()
+
+    private var retryJob: Job? = null
+
     /**
      * A change was just written to the phone. It goes up on its own, a moment after the last change
      * in a burst, instead of waiting for the app to be closed and opened again.
@@ -131,6 +146,16 @@ class QaydState(
             syncNow(announce = false)
         }
         backgroundSync = pushSoonJob
+    }
+
+    /**
+     * The state of one record's change, for the row to show. Null when the phone is not linked to a
+     * shop at all: there is nothing to be sent, so there is nothing to say.
+     */
+    fun sendState(type: String, id: String): SendState? {
+        if (!sync.signedIn) return null
+        val queued = sync.pending.firstOrNull { it.type == type && it.id == id } ?: return SendState.SENT
+        return if (queued.problem != null) SendState.FAILED else SendState.ON_PHONE
     }
 
     var showLogin by mutableStateOf(false)
@@ -639,6 +664,12 @@ class QaydState(
         message = "رح تنعاد نسختك مع أول مزامنة"
     }
 
+    /** Puts a queue in place without a network, for the screen tests. */
+    internal fun seedQueue(queued: List<PendingMutation>) {
+        sync = sync.copy(pending = queued)
+        syncStore.save(sync)
+    }
+
     /** Puts a session and its conflict list in place without a network, for the screen tests. */
     internal fun seedSession(
         baseUrl: String,
@@ -685,6 +716,7 @@ class QaydState(
         }
         syncing = true
         syncProblem = null
+        inFlight = emptySet()
         var conflicts = 0
         var rejected = 0
         var shopNotice = false
@@ -697,7 +729,11 @@ class QaydState(
                 syncStore.save(sync)
             }
             while (sync.pending.isNotEmpty()) {
-                val batch = sync.pending.take(200)
+                // A change that already failed waits its backoff; a fresh one goes at once.
+                val due = SyncLogic.readyToSend(sync.pending, System.currentTimeMillis())
+                if (due.isEmpty()) break
+                val batch = due.take(200)
+                inFlight = batch.map { it.id }.toSet()
                 val response = transport.push(sync.baseUrl, sync.token, SyncLogic.mutationsArray(batch))
                 val results = response.optJSONArray("results") ?: JSONArray()
                 val lost = SyncLogic.conflictsFrom(batch, results, System.currentTimeMillis())
@@ -708,6 +744,7 @@ class QaydState(
                 // Only the mutations the server answered leave the queue: a refused one is dropped
                 // on its own and the rest of the batch still lands. An unanswered one stays.
                 val answered = SyncLogic.answeredIds(results)
+                inFlight = emptySet()
                 val remaining = sync.pending.filterNot { it.id in answered }
                 if (remaining.size == sync.pending.size) break
                 sync = sync.copy(
@@ -766,9 +803,34 @@ class QaydState(
         } finally {
             syncing = false
             if (failure != null) {
+                // The changes that were on their way keep their place, one attempt further on and
+                // with a later moment to try again. Nothing is dropped and nothing is lost.
+                if (inFlight.isNotEmpty()) {
+                    sync = sync.copy(pending = SyncLogic.afterFailure(sync.pending, inFlight, System.currentTimeMillis(), failure))
+                    syncStore.save(sync)
+                }
+                inFlight = emptySet()
                 message = failure
                 syncProblem = failure
             }
+            scheduleRetry()
+        }
+    }
+
+    /**
+     * One timer for the whole queue, not one per change: it wakes a sync when the queue's next try is
+     * due. A change written in the meantime goes at once, because a fresh change is due immediately.
+     */
+    private fun scheduleRetry() {
+        retryJob?.cancel()
+        retryJob = null
+        if (!sync.signedIn || sync.token.isBlank()) return
+        val waiting = SyncLogic.forShop(sync.pending, sync.shopId)
+        if (waiting.isEmpty()) return
+        val wait = (SyncLogic.nextTryAt(waiting) - System.currentTimeMillis()).coerceIn(500L, MAX_WAIT_MS)
+        retryJob = work.launch {
+            delay(wait)
+            syncNow(announce = false)
         }
     }
 
@@ -798,6 +860,9 @@ class QaydState(
 
 /** How long a burst of changes is left to settle before the queue is pushed. */
 private const val PUSH_DELAY_MS = 400L
+
+/** The longest the retry timer waits; the queue's own backoff never asks for more. */
+private const val MAX_WAIT_MS = 60_000L
 
 /** One line of the category report: a category, how many debts, and what they come to. */
 data class CategoryReport(

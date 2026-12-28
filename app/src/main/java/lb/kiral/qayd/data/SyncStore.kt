@@ -30,7 +30,10 @@ class SyncStore(private val dir: File) {
                 id = id,
                 baseRev = row.optLong("base_rev", 0L),
                 data = row.optJSONObject("data"),
-                shop = row.optString("shop")
+                shop = row.optString("shop"),
+                attempts = row.optInt("attempts", 0),
+                nextTryAt = row.optLong("next_try_at", 0L),
+                problem = row.optString("problem").ifBlank { null }
             )
         }
 
@@ -99,6 +102,9 @@ class SyncStore(private val dir: File) {
                     put("base_rev", m.baseRev)
                     if (m.data != null) put("data", m.data)
                     put("shop", m.shop)
+                    put("attempts", m.attempts)
+                    put("next_try_at", m.nextTryAt)
+                    if (m.problem != null) put("problem", m.problem)
                 }
                 array.put(row)
             }
