@@ -34,6 +34,7 @@ import lb.kiral.qayd.ui.HomeShell
 import lb.kiral.qayd.ui.SplashScreen
 import lb.kiral.qayd.ui.StatementScreen
 import lb.kiral.qayd.ui.EntryFormScreen
+import lb.kiral.qayd.ui.LoginScreen
 import lb.kiral.qayd.ui.Motion
 import lb.kiral.qayd.ui.QaydTheme
 import lb.kiral.qayd.ui.ToastLine
@@ -61,6 +62,8 @@ fun QaydApp(state: QaydState, checkForUpdates: Boolean = true, splash: Boolean =
         if (checkForUpdates) {
             LaunchedEffect(Unit) { state.refreshUpdate() }
         }
+        // A signed-in phone syncs quietly every time the app opens; unsynced data stays put if offline.
+        LaunchedEffect(Unit) { state.syncNow(announce = false) }
 
         AppBackground {
             AnimatedContent(
@@ -89,6 +92,10 @@ fun QaydApp(state: QaydState, checkForUpdates: Boolean = true, splash: Boolean =
             // on the network or on the file, and the splash leaves on its own.
             if (!splashDone) {
                 SplashScreen(onDone = { splashDone = true })
+            }
+
+            if (state.showLogin) {
+                LoginScreen(state)
             }
         }
     }

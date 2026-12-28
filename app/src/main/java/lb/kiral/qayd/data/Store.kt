@@ -15,7 +15,7 @@ import java.io.File
  * A write never overwrites a file it could not read, keeps the previous copy as `.bak`, and puts the
  * new file in place with a rename, so a crash mid-write cannot leave a half-written file behind.
  */
-class Store(private val dir: File) {
+class Store(val dir: File) {
 
     private val ledgerFile = File(dir, "qayd.json")
     private val settingsFile = File(dir, "settings.json")
@@ -149,7 +149,8 @@ class Store(private val dir: File) {
                 notes = row.optString("notes"),
                 createdAt = row.optLong("createdAt", 0L),
                 promiseDate = row.optString("promiseDate"),
-                accountNo = row.optInt("accountNo", 0)
+                accountNo = row.optInt("accountNo", 0),
+                rev = row.optLong("rev", 0L)
             )
         }
         return list
@@ -174,7 +175,8 @@ class Store(private val dir: File) {
                 date = row.optString("date"),
                 note = row.optString("note"),
                 createdAt = row.optLong("createdAt", 0L),
-                category = row.optString("category")
+                category = row.optString("category"),
+                rev = row.optLong("rev", 0L)
             )
         }
         return list
@@ -188,6 +190,7 @@ class Store(private val dir: File) {
         put("createdAt", customer.createdAt)
         put("promiseDate", customer.promiseDate)
         put("accountNo", customer.accountNo)
+        put("rev", customer.rev)
     }
 
     private fun entryToJson(entry: Entry): JSONObject = JSONObject().apply {
@@ -200,6 +203,7 @@ class Store(private val dir: File) {
         put("note", entry.note)
         put("createdAt", entry.createdAt)
         put("category", entry.category)
+        put("rev", entry.rev)
     }
 
     /** Reads the file, and its `.bak` when the file itself cannot be read. */

@@ -29,7 +29,12 @@ data class Customer(
      * His number in the shop's book, given once when he is created and never given to anyone else.
      * Zero only until the app has written one, which happens the first time he is seen.
      */
-    val accountNo: Int = 0
+    val accountNo: Int = 0,
+    /**
+     * The server's revision of this customer when it was last synced. Zero until the record has
+     * been to the server; it is what the next push sends as base_rev.
+     */
+    val rev: Long = 0L
 )
 
 /**
@@ -46,7 +51,9 @@ data class Entry(
     val note: String = "",
     val createdAt: Long = 0L,
     /** One category for this debt, such as أجهزة or سلفة. Blank when he left it out. */
-    val category: String = ""
+    val category: String = "",
+    /** The server's revision of this entry when it was last synced; zero until it has been synced. */
+    val rev: Long = 0L
 )
 
 data class Ledger(

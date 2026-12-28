@@ -50,6 +50,8 @@ import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Upload
@@ -329,7 +331,7 @@ private fun HomeTab(state: QaydState) {
                 EntryRow(
                     entry = entry,
                     onClick = { state.route = Route.Customer(entry.customerId) },
-                    onLongPress = { state.actionsForEntry = entry },
+                    onLongPress = { if (!state.isEmployee) state.actionsForEntry = entry },
                     customerName = state.customer(entry.customerId)?.name ?: ""
                 )
             }
@@ -449,7 +451,7 @@ private fun DebtsTab(state: QaydState) {
                 EntryRow(
                     entry = entry,
                     onClick = { state.route = Route.Customer(entry.customerId) },
-                    onLongPress = { state.actionsForEntry = entry },
+                    onLongPress = { if (!state.isEmployee) state.actionsForEntry = entry },
                     customerName = state.customer(entry.customerId)?.name ?: ""
                 )
             }
@@ -601,8 +603,8 @@ fun CustomerScreen(state: QaydState, customerId: String) {
             items(timeline, key = { it.id }) { entry ->
                 EntryRow(
                     entry = entry,
-                    onClick = { state.actionsForEntry = entry },
-                    onLongPress = { state.actionsForEntry = entry }
+                    onClick = { if (!state.isEmployee) state.actionsForEntry = entry },
+                    onLongPress = { if (!state.isEmployee) state.actionsForEntry = entry }
                 )
             }
             if (timeline.isEmpty()) {
@@ -662,10 +664,12 @@ fun CustomerScreen(state: QaydState, customerId: String) {
                     state.setPromise(customerId, "")
                 })
             }
-            SheetAction(Icons.Rounded.Delete, "حذف الزبون", onClick = {
-                state.showCustomerMenu = false
-                state.deletingCustomer = customer
-            }, tint = colors.danger)
+            if (!state.isEmployee) {
+                SheetAction(Icons.Rounded.Delete, "حذف الزبون", onClick = {
+                    state.showCustomerMenu = false
+                    state.deletingCustomer = customer
+                }, tint = colors.danger)
+            }
         }
     }
 
@@ -1107,6 +1111,33 @@ fun HomeMenuSheet(state: QaydState, onExport: () -> Unit, onImport: () -> Unit) 
     val colors = Qayd.colors
     val scope = rememberCoroutineScope()
     OverlaySheet(title = "قيد", onDismiss = { state.showMenu = false }) {
+        // The server link: who is signed in, a sync now, and the way in or out.
+        if (state.signedIn) {
+            Text(
+                "محل ${state.sync.shopName} · ${state.sync.userName}" + if (state.isEmployee) " (موظف)" else "",
+                style = Type.small,
+                color = colors.muted
+            )
+            Spacer(Modifier.height(4.dp))
+            SheetAction(
+                Icons.Rounded.Refresh,
+                if (state.syncing) "عم تتزامن…" else "مزامنة الآن",
+                onClick = { scope.launch { state.syncNow(announce = true) } },
+                value = if (state.sync.lastSyncAt > 0L) QDate.stamp(state.sync.lastSyncAt) else "أول مزامنة"
+            )
+            SheetAction(Icons.Rounded.Logout, "تسجيل الخروج", onClick = {
+                state.showMenu = false
+                state.signOut()
+            })
+        } else {
+            SheetAction(Icons.Rounded.Lock, "ربط المحل بالسيرفر", onClick = {
+                state.showMenu = false
+                state.showLogin = true
+            })
+        }
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline))
+        Spacer(Modifier.height(6.dp))
         Text("المظهر", style = Type.small, color = colors.muted)
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1144,19 +1175,21 @@ fun HomeMenuSheet(state: QaydState, onExport: () -> Unit, onImport: () -> Unit) 
             value = if (state.settings.lastExportAt > 0L) QDate.stamp(state.settings.lastExportAt) else null
         )
         SheetAction(Icons.Rounded.Upload, "استيراد نسخة", onClick = onImport)
-        SheetAction(Icons.Rounded.Category, "فئات الديون", onClick = {
-            state.showMenu = false
-            state.showCategories = true
-        })
-        SheetAction(
-            Icons.Rounded.CurrencyExchange,
-            "سعر صرف الدولار",
-            onClick = {
+        if (!state.isEmployee) {
+            SheetAction(Icons.Rounded.Category, "فئات الديون", onClick = {
                 state.showMenu = false
-                state.showRate = true
-            },
-            value = if (state.settings.rateLbpPerUsd > 0L) Money.group(state.settings.rateLbpPerUsd.toString()) + " ل.ل" else "لم يُحدَّد"
-        )
+                state.showCategories = true
+            })
+            SheetAction(
+                Icons.Rounded.CurrencyExchange,
+                "سعر صرف الدولار",
+                onClick = {
+                    state.showMenu = false
+                    state.showRate = true
+                },
+                value = if (state.settings.rateLbpPerUsd > 0L) Money.group(state.settings.rateLbpPerUsd.toString()) + " ل.ل" else "لم يُحدَّد"
+            )
+        }
         SheetAction(Icons.Rounded.Refresh, "التحقق من التحديث", onClick = {
             scope.launch {
                 state.refreshUpdate()
@@ -1167,7 +1200,11 @@ fun HomeMenuSheet(state: QaydState, onExport: () -> Unit, onImport: () -> Unit) 
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline))
         Spacer(Modifier.height(10.dp))
         Text(
-            "قيد ${BuildConfig.VERSION_NAME} · كل البيانات على هذا الهاتف",
+            "قيد ${BuildConfig.VERSION_NAME} · " + if (state.signedIn) {
+                "مربوط بمحل ${state.sync.shopName}"
+            } else {
+                "كل البيانات على هذا الهاتف"
+            },
             style = Type.small,
             color = colors.faint
         )

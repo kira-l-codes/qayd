@@ -8,9 +8,18 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import lb.kiral.qayd.data.Backup
+import lb.kiral.qayd.data.PendingMutation
 import lb.kiral.qayd.data.Store
+import lb.kiral.qayd.data.SyncHttp
+import lb.kiral.qayd.data.SyncHttpException
+import lb.kiral.qayd.data.SyncLogic
+import lb.kiral.qayd.data.SyncState
+import lb.kiral.qayd.data.SyncStore
+import lb.kiral.qayd.data.SyncTransport
 import lb.kiral.qayd.ui.ThemeMode
 import lb.kiral.qayd.update.UpdateCheck
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.UUID
 
 /** The three places the app can be in, one tap apart on the floating bar. */
@@ -50,13 +59,29 @@ sealed interface Route {
  * Everything the screens read and change, in one place. The file on the phone is the truth: a change
  * is written first and only then shown, so what the shopkeeper sees is what he keeps.
  */
-class QaydState(val store: Store) {
+class QaydState(
+    val store: Store,
+    val syncStore: SyncStore = SyncStore(store.dir),
+    private val transport: SyncTransport = SyncHttp
+) {
 
     var ledger by mutableStateOf(Ledger())
         private set
 
     var settings by mutableStateOf(Settings())
         private set
+
+    /** The server link: token, account, cursor and the mutations waiting to be pushed. */
+    var sync by mutableStateOf(SyncState())
+        private set
+
+    var syncing by mutableStateOf(false)
+        private set
+
+    var showLogin by mutableStateOf(false)
+
+    val signedIn: Boolean get() = sync.signedIn
+    val isEmployee: Boolean get() = sync.isEmployee
 
     var route by mutableStateOf<Route>(Route.Home)
     var tab by mutableStateOf(Tab.HOME)
@@ -93,6 +118,7 @@ class QaydState(val store: Store) {
         ledger = store.loadLedger()
         numberTheCustomersWithoutOne()
         settings = store.loadSettings()
+        sync = syncStore.load()
         theme = runCatching { ThemeMode.valueOf(settings.theme.uppercase()) }.getOrDefault(ThemeMode.DARK)
         if (store.damagedFiles().isNotEmpty()) {
             message = "تعذّر قراءة الملف، والبيانات محفوظة كما هي"
@@ -160,6 +186,7 @@ class QaydState(val store: Store) {
             accountNo = nextAccountNo()
         )
         persist(ledger.copy(customers = ledger.customers + customer))
+        queueUpsert("customer", customer.id, 0L, SyncLogic.customerPayload(customer))
         message = "أُضيف الزبون"
         return true
     }
@@ -189,16 +216,22 @@ class QaydState(val store: Store) {
 
     fun updateCustomer(customer: Customer) {
         persist(ledger.copy(customers = ledger.customers.map { if (it.id == customer.id) customer else it }))
+        queueUpsert("customer", customer.id, customer.rev, SyncLogic.customerPayload(customer))
         message = "حُفظ التعديل"
     }
 
     fun deleteCustomer(id: String) {
+        val doomed = customer(id)
+        val doomedEntries = ledger.entries.filter { it.customerId == id }
         persist(
             Ledger(
                 customers = ledger.customers.filterNot { it.id == id },
                 entries = ledger.entries.filterNot { it.customerId == id }
             )
         )
+        rememberPending {
+            SyncLogic.enqueueCustomerDelete(it, id, doomed?.rev ?: 0L, doomedEntries.map { entry -> entry.id })
+        }
         if (route is Route.Customer && (route as Route.Customer).id == id) route = Route.Home
         message = "حُذف الزبون"
     }
@@ -224,9 +257,11 @@ class QaydState(val store: Store) {
             date = date,
             note = note.trim(),
             createdAt = existing?.createdAt ?: System.currentTimeMillis(),
-            category = category.trim()
+            category = category.trim(),
+            rev = existing?.rev ?: 0L
         )
         persist(ledger.copy(entries = ledger.entries.filterNot { it.id == saved.id } + saved))
+        queueUpsert("entry", saved.id, saved.rev, SyncLogic.entryPayload(saved))
         if (saved.category.isNotBlank()) rememberCategory(saved.category)
         message = when {
             existing != null -> "حُفظ التعديل"
@@ -237,14 +272,18 @@ class QaydState(val store: Store) {
     }
 
     fun deleteEntry(id: String) {
+        val doomed = entry(id)
         persist(ledger.copy(entries = ledger.entries.filterNot { it.id == id }))
+        queueDelete("entry", id, doomed?.rev ?: 0L)
         message = "حُذفت الحركة"
     }
 
     /** The day he promised to pay by, or blank to take the promise back. */
     fun setPromise(customerId: String, date: String) {
         val customer = customer(customerId) ?: return
-        persist(ledger.copy(customers = ledger.customers.map { if (it.id == customerId) customer.copy(promiseDate = date) else it }))
+        val updated = customer.copy(promiseDate = date)
+        persist(ledger.copy(customers = ledger.customers.map { if (it.id == customerId) updated else it }))
+        queueUpsert("customer", customerId, updated.rev, SyncLogic.customerPayload(updated))
         message = if (date.isBlank()) "أُزيل الوعد" else "حُفظ الوعد"
     }
 
@@ -370,6 +409,190 @@ class QaydState(val store: Store) {
             else -> "تم الاستيراد: ${counts.total} جديد"
         }
         return true
+    }
+
+    // ------------------------------------------------------------------ the server link
+
+    private fun rememberPending(update: (List<PendingMutation>) -> List<PendingMutation>) {
+        if (!sync.signedIn) return
+        sync = sync.copy(pending = update(sync.pending))
+        syncStore.save(sync)
+    }
+
+    private fun queueUpsert(type: String, id: String, baseRev: Long, data: JSONObject) {
+        rememberPending { SyncLogic.enqueueUpsert(it, type, id, baseRev, data) }
+    }
+
+    private fun queueDelete(type: String, id: String, baseRev: Long) {
+        rememberPending { SyncLogic.enqueueDelete(it, type, id, baseRev) }
+    }
+
+    /**
+     * Links the phone to the shop's server account. Everything already on the phone is queued as a
+     * new record first, so the first sync saves local data before it pulls anything.
+     */
+    suspend fun signIn(baseUrl: String, email: String, password: String, deviceName: String): Boolean {
+        if (syncing) return false
+        syncing = true
+        try {
+            val response = transport.login(baseUrl, email, password, deviceName)
+            val token = response.optString("token")
+            if (token.isBlank()) {
+                message = "ما قدرنا ندخل — جرّب مرة تانية"
+                return false
+            }
+            val user = response.optJSONObject("user")
+            val shop = response.optJSONObject("shop")
+            val base = baseUrl.trim().trimEnd('/').ifBlank { SyncState.DEFAULT_BASE_URL }
+            val pending = ArrayList<PendingMutation>()
+            for (c in ledger.customers) pending += PendingMutation("customer", "upsert", c.id, c.rev, SyncLogic.customerPayload(c))
+            for (e in ledger.entries) pending += PendingMutation("entry", "upsert", e.id, e.rev, SyncLogic.entryPayload(e))
+            sync = SyncState(
+                baseUrl = base,
+                token = token,
+                userName = user?.optString("name") ?: "",
+                userEmail = user?.optString("email") ?: email.trim(),
+                role = user?.optString("role") ?: "employee",
+                shopName = shop?.optString("name") ?: "",
+                lastRev = 0L,
+                pending = pending
+            )
+            syncStore.save(sync)
+            showLogin = false
+            message = "تم ربط المحل بالسيرفر"
+        } catch (e: SyncHttpException) {
+            message = when (e.code) {
+                401 -> "الإيميل أو كلمة السر غير صحيحة"
+                403 -> "هذا الحساب موقوف"
+                429 -> "محاولات كثيرة — جرّب بعد شوي"
+                else -> e.message ?: "ما قدرنا ندخل"
+            }
+            return false
+        } catch (e: Exception) {
+            message = "ما قدرنا نوصل للسيرفر — تأكد من النت"
+            return false
+        } finally {
+            syncing = false
+        }
+        syncNow(announce = false)
+        return true
+    }
+
+    /** Forgets the server session; the ledger stays on the phone untouched. */
+    fun signOut() {
+        val base = sync.baseUrl
+        sync = SyncState(baseUrl = base)
+        syncStore.save(sync)
+        message = "تم تسجيل الخروج — البيانات بتضل على الهاتف"
+    }
+
+    /**
+     * Pushes the queued changes, then pulls everything new since the cursor and folds it into the
+     * ledger. A conflict keeps the server's copy; nothing already on the phone is ever dropped.
+     */
+    suspend fun syncNow(announce: Boolean = true) {
+        val session = sync
+        if (!session.signedIn) {
+            if (announce) message = "ما أنت مربوط بالسيرفر — سجّل دخولك من القائمة"
+            return
+        }
+        if (syncing) return
+        syncing = true
+        var conflicts = 0
+        var rejected = 0
+        var failure: String? = null
+        try {
+            while (sync.pending.isNotEmpty()) {
+                val batch = sync.pending.take(200)
+                val response = transport.push(sync.baseUrl, sync.token, SyncLogic.mutationsArray(batch))
+                val results = response.optJSONArray("results") ?: JSONArray()
+                for (i in 0 until results.length()) {
+                    val row = results.optJSONObject(i) ?: continue
+                    when (row.optString("status")) {
+                        "conflict" -> conflicts++
+                        "rejected" -> rejected++
+                    }
+                }
+                // Every sent mutation has an answer: applied, superseded by the server (conflict), or refused.
+                val sent = batch.map { it.id }.toSet()
+                sync = sync.copy(pending = sync.pending.filterNot { it.id in sent })
+                syncStore.save(sync)
+            }
+
+            var since = sync.lastRev
+            var latest = since
+            while (true) {
+                val pull = transport.pull(sync.baseUrl, sync.token, since)
+                latest = pull.optLong("rev", latest)
+                val merged = SyncLogic.applyPull(ledger, pull, System.currentTimeMillis())
+                if (merged != ledger) {
+                    if (store.saveLedger(merged)) {
+                        ledger = merged
+                    } else {
+                        failure = "ما انحفظت التغييرات على الهاتف"
+                        break
+                    }
+                }
+                applyShop(pull.optJSONObject("shop"))
+                val hasMore = pull.optBoolean("has_more", false)
+                val next = pull.optLong("next_since", 0L)
+                if (hasMore && next > since) since = next else break
+            }
+
+            if (failure == null) {
+                sync = sync.copy(lastRev = latest, lastSyncAt = System.currentTimeMillis())
+                syncStore.save(sync)
+                if (announce || conflicts > 0 || rejected > 0) {
+                    message = when {
+                        conflicts > 0 -> "في تعديل تعارض مع جهاز تاني — اعتمدنا نسخة السيرفر"
+                        rejected > 0 -> "في حركة ما قبلها السيرفر"
+                        else -> "تمت المزامنة"
+                    }
+                }
+            }
+        } catch (e: SyncHttpException) {
+            failure = when (e.code) {
+                401 -> "انتهت الجلسة — سجّل دخولك من جديد"
+                403 -> "هذا الإجراء متاح لصاحب المحل فقط"
+                else -> e.message ?: "خطأ من السيرفر"
+            }
+            if (e.code == 403) {
+                sync = sync.copy(pending = emptyList())
+                syncStore.save(sync)
+            } else if (e.code == 401) {
+                sync = sync.copy(token = "", pending = emptyList())
+                syncStore.save(sync)
+            }
+        } catch (e: Exception) {
+            failure = "ما في اتصال بالسيرفر — التعديلات محفوظة على الهاتف"
+        } finally {
+            syncing = false
+            if (failure != null) message = failure
+        }
+    }
+
+    /** Shop settings come from the server: the categories he edits there and the rate he set. */
+    private fun applyShop(shop: JSONObject?) {
+        if (shop == null) return
+        val name = shop.optString("name", sync.shopName)
+        if (name.isNotBlank() && name != sync.shopName) {
+            sync = sync.copy(shopName = name)
+            syncStore.save(sync)
+        }
+        val categories = ArrayList<String>()
+        val array = shop.optJSONArray("categories") ?: JSONArray()
+        for (i in 0 until array.length()) {
+            val item = array.optString(i).trim()
+            if (item.isNotEmpty()) categories += item
+        }
+        val rate = shop.optLong("rate_lbp_per_usd", settings.rateLbpPerUsd)
+        if ((categories.isNotEmpty() && categories != settings.categories) || rate != settings.rateLbpPerUsd) {
+            settings = settings.copy(
+                categories = if (categories.isNotEmpty()) categories else settings.categories,
+                rateLbpPerUsd = rate
+            )
+            store.saveSettings(settings)
+        }
     }
 }
 
