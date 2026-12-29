@@ -1167,12 +1167,12 @@ fun HomeMenuSheet(state: QaydState, onExport: () -> Unit, onImport: () -> Unit) 
         // What the shop sells: the shelf, before anything about the server.
         SheetAction(
             Icons.Rounded.Inventory2,
-            "المواد",
+            "المنتجات",
             onClick = {
                 state.showMenu = false
                 state.route = Route.Products
             },
-            value = "${state.products.count { !it.archived }} مادة"
+            value = productCountLabel(state.products.count { !it.archived })
         )
         // The server link: who is signed in, a sync now, and the way in or out.
         if (state.signedIn) {

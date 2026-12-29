@@ -97,7 +97,7 @@ fun ProductsScreen(state: QaydState) {
                 item(key = "empty") {
                     EmptyState(
                         title = if (showArchived) "ما في مواد محفوظة" else "ما في مواد بعد",
-                        hint = if (showArchived) "المادة اللي بتحفظها بتطلع هون" else "أضف مادة من الزر تحت"
+                        hint = if (showArchived) "المنتج اللي بتحفظه بيطلع هون" else "أضف منتج من الزر تحت"
                     )
                 }
             }
@@ -107,8 +107,8 @@ fun ProductsScreen(state: QaydState) {
         }
 
         GlassHeader(
-            title = "المواد",
-            subtitle = "${state.products.count { !it.archived }} مادة",
+            title = "المنتجات",
+            subtitle = productCountLabel(state.products.count { !it.archived }),
             scrolled = scrolled,
             onBack = { state.back() },
             showSearch = false
@@ -157,7 +157,7 @@ fun ProductsScreen(state: QaydState) {
         ) {
             Icon(Icons.Rounded.Add, null, tint = colors.mintInk)
             Spacer(Modifier.width(8.dp))
-            Text("مادة", style = Type.row, color = colors.mintInk)
+            Text("منتج", style = Type.row, color = colors.mintInk)
         }
     }
 }
@@ -238,7 +238,7 @@ fun ProductFormScreen(state: QaydState, id: String?) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (existing == null) "مادة جديدة" else "تعديل المادة",
+                if (existing == null) "منتج جديد" else "تعديل منتج",
                 style = Type.headline,
                 color = colors.text
             )
@@ -316,7 +316,7 @@ fun ProductFormScreen(state: QaydState, id: String?) {
         if (existing != null) {
             Spacer(Modifier.height(10.dp))
             Text(
-                if (existing.archived) "رجّع المادة للعرض" else "احفظ المادة (بتختفي من البيع)",
+                if (existing.archived) "رجّع المنتج للعرض" else "احفظ المنتج (بيختفي من البيع)",
                 style = Type.small,
                 color = colors.muted,
                 modifier = Modifier
@@ -334,6 +334,18 @@ fun ProductFormScreen(state: QaydState, id: String?) {
         }
         Spacer(Modifier.height(40.dp))
     }
+}
+
+/**
+ * «منتج واحد»، «منتجان»، «3 منتجات» — the count in the words a shopkeeper counts in, not a number
+ * glued to a noun.
+ */
+fun productCountLabel(count: Int): String = when (count) {
+    0 -> "ما في منتجات"
+    1 -> "منتج واحد"
+    2 -> "منتجان"
+    in 3..10 -> "$count منتجات"
+    else -> "$count منتجاً"
 }
 
 /** What he types is in whole units; the store keeps hundredths, like an entry amount. */
