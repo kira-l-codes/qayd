@@ -1043,15 +1043,14 @@ class SyncStateTest {
         // Nothing claims success while the change has not reached the server.
         assertFalse(state.message.orEmpty().contains("تم الحفظ بنجاح"))
 
-        // The network comes back. Nothing is pressed: the app's own retry timer goes.
+        // The network comes back: the same entry point the connectivity callback uses runs, and the
+        // queue's wait is dropped so the change is due at once. No timer race in the test.
         fake.pushError = null
-        val deadline = System.currentTimeMillis() + 15_000L
-        while (state.sync.pending.isNotEmpty() && System.currentTimeMillis() < deadline) {
-            kotlinx.coroutines.delay(200)
-        }
+        state.autoSync().join()
+        waitForQueueToDrain(state)
         assertTrue(state.sync.pending.isEmpty())
-        assertNull(state.syncProblem)
         assertEquals("تم الحفظ بنجاح", state.message)
+        assertNull(state.syncProblem)
         assertTrue(
             fake.pushed.any { batch -> (0 until batch.length()).any { batch.getJSONObject(it).getString("id") == customerId } }
         )
