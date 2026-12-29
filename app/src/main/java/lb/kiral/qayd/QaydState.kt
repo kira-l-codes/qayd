@@ -17,6 +17,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import lb.kiral.qayd.data.Backup
 import lb.kiral.qayd.data.PendingMutation
+import lb.kiral.qayd.data.SaleIds
 import lb.kiral.qayd.data.Store
 import lb.kiral.qayd.data.SyncConflict
 import lb.kiral.qayd.data.SyncHttp
@@ -68,6 +69,20 @@ sealed interface Route {
     }
 
     data class ProductForm(val id: String? = null) : Route {
+        override val depth: Int get() = 2
+    }
+
+    /** The counter: picking what is being sold and how it is paid. */
+    data object Till : Route {
+        override val depth: Int get() = 1
+    }
+
+    /** Every receipt the shop wrote, newest first. */
+    data object Sales : Route {
+        override val depth: Int get() = 1
+    }
+
+    data class Receipt(val id: String) : Route {
         override val depth: Int get() = 2
     }
 }
@@ -330,6 +345,9 @@ class QaydState(
             is Route.Statement -> Route.Customer(current.customerId)
             is Route.Products -> Route.Home
             is Route.ProductForm -> Route.Products
+            is Route.Till -> Route.Home
+            is Route.Sales -> Route.Home
+            is Route.Receipt -> Route.Sales
             is Route.Form -> when (current.origin) {
                 EntryOrigin.CUSTOMER -> Route.Customer(current.customerId)
                 EntryOrigin.DEBTS -> {
@@ -466,6 +484,150 @@ class QaydState(
         persist(ledger.copy(entries = ledger.entries.filterNot { it.id == id }))
         queueDelete("entry", id, doomed?.rev ?: 0L)
         message = savedOnThePhone()
+    }
+
+    // ------------------------------------------------------------------ the till
+
+    fun sale(id: String): Sale? = ledger.sales.firstOrNull { it.id == id }
+
+    /** Newest first, which is how the sales list reads. */
+    val sales: List<Sale> get() = ledger.sales
+
+    /** The shop's own man may discount and may sell on credit; an employee only when granted it. */
+    val canDiscount: Boolean get() = sync.canDiscount ?: !sync.isEmployee
+
+    val canCredit: Boolean get() = sync.canCredit ?: !sync.isEmployee
+
+    /** Only the owner voids, and only on the day of the sale. The server enforces the same two. */
+    val canVoid: Boolean get() = !sync.isEmployee
+
+    fun canVoid(sale: Sale): Boolean =
+        canVoid && !sale.isVoided && sale.date == QDate.todayIso()
+
+    /**
+     * Rings up one receipt. The whole sale is written locally at once, with the debt a credit sale
+     * owes, so the balances are right with no network; then the sale alone rides the silent queue.
+     * The server owns the arithmetic, so nothing here decides what the total means — it copies the
+     * lines as they were rung up and lets the server agree.
+     */
+    fun ringUpSale(
+        kind: SaleKind,
+        currency: Currency,
+        customerId: String,
+        discount: Long,
+        lines: List<SaleLine>,
+        method: PaymentMethod = PaymentMethod.CASH,
+        date: String = QDate.todayIso()
+    ): SaleResult {
+        if (lines.isEmpty()) return SaleResult.Refused("ما في ولا صنف بالبيع")
+        val subtotal = lines.sumOf { it.unitPrice * it.quantity }
+        if (subtotal <= 0L) return SaleResult.Refused("البيع بلا مبلغ")
+        if (discount < 0L || discount > subtotal) return SaleResult.Refused("الخصم أكبر من مجموع البيع")
+        if (discount > 0L && !canDiscount) return SaleResult.Refused("الخصم متاح لصاحب المحل فقط.")
+        if (kind == SaleKind.CREDIT) {
+            if (!canCredit) return SaleResult.Refused("البيع بالدين متاح لصاحب المحل فقط.")
+            if (customerId.isBlank()) return SaleResult.Refused("الزبون غير موجود")
+            if (customer(customerId) == null) return SaleResult.Refused("الزبون غير موجود")
+        } else if (customerId.isNotBlank() && customer(customerId) == null) {
+            return SaleResult.Refused("الزبون غير موجود")
+        }
+        val total = subtotal - discount
+        val saleId = UUID.randomUUID().toString()
+        val createdAt = System.currentTimeMillis()
+        val items = lines.map { line ->
+            SaleItem(
+                id = UUID.randomUUID().toString(),
+                saleId = saleId,
+                productId = line.productId,
+                variantId = line.variantId,
+                name = line.name,
+                unit = line.unit,
+                unitPrice = line.unitPrice,
+                quantity = line.quantity,
+                lineTotal = line.unitPrice * line.quantity
+            )
+        }
+        val payments = if (kind == SaleKind.CASH) {
+            listOf(SalePayment(id = UUID.randomUUID().toString(), saleId = saleId, method = method, amount = total, currency = currency))
+        } else {
+            emptyList()
+        }
+        val sale = Sale(
+            id = saleId,
+            customerId = customerId,
+            userId = "",
+            kind = kind,
+            currency = currency,
+            subtotal = subtotal,
+            discount = discount,
+            total = total,
+            status = SaleStatus.COMPLETED,
+            date = date,
+            items = items,
+            payments = payments,
+            createdAt = createdAt
+        )
+        val nextEntries = if (kind == SaleKind.CREDIT) {
+            ledger.entries + Entry(
+                // The same id the server computes, so its copy merges into this row instead of
+                // showing the debt twice.
+                id = SaleIds.debtEntry(saleId),
+                customerId = customerId,
+                kind = EntryKind.DEBT,
+                amount = total,
+                currency = currency,
+                date = date,
+                note = "",
+                createdAt = createdAt,
+                saleId = saleId
+            )
+        } else {
+            ledger.entries
+        }
+        persist(ledger.copy(sales = ledger.sales + sale, entries = nextEntries))
+        queueUpsert("sale", sale.id, 0L, SyncLogic.salePayload(sale))
+        message = null
+        return SaleResult.Saved(sale)
+    }
+
+    /**
+     * Voids a receipt: the sale stays where it is and the ledger gets the reversal the server would
+     * write, with the id both sides compute, so the pull merges them. Voiding twice does nothing the
+     * second time.
+     */
+    fun voidSale(id: String): SaleResult {
+        val sale = sale(id) ?: return SaleResult.Refused("البيع غير موجود")
+        if (sale.isVoided) return SaleResult.Saved(sale)
+        if (!canVoid) return SaleResult.Refused("إلغاء البيع متاح لصاحب المحل فقط.")
+        if (sale.date != QDate.todayIso()) return SaleResult.Refused("الإلغاء مسموح بنفس اليوم فقط")
+        val voided = sale.copy(status = SaleStatus.VOIDED, voidedAt = QDate.todayIso())
+        val nextEntries = if (sale.kind == SaleKind.CREDIT) {
+            ledger.entries + Entry(
+                id = SaleIds.voidEntry(sale.id),
+                customerId = sale.customerId,
+                kind = EntryKind.PAYMENT,
+                amount = sale.total,
+                currency = sale.currency,
+                date = sale.date,
+                note = "إلغاء بيع",
+                createdAt = System.currentTimeMillis(),
+                saleId = sale.id
+            )
+        } else {
+            ledger.entries
+        }
+        persist(ledger.copy(
+            sales = ledger.sales.map { if (it.id == sale.id) voided else it },
+            entries = nextEntries
+        ))
+        if (sale.rev > 0L) {
+            rememberPending { SyncLogic.enqueueVoid(it, sale.id, sale.rev, sync.shopId) }
+        } else {
+            // A sale the server never saw is simply dropped from the queue: the shop never made it.
+            rememberPending { queued -> queued.filterNot { it.id == sale.id } }
+        }
+        message = null
+        return SaleResult.Saved(voided)
     }
 
     /** The day he promised to pay by, or blank to take the promise back. */
@@ -1024,7 +1186,9 @@ class QaydState(
         sync = sync.copy(
             shopRev = facts.rev,
             shopName = facts.name.ifBlank { sync.shopName },
-            variantsEnabled = facts.variantsEnabled
+            variantsEnabled = facts.variantsEnabled,
+            canDiscount = facts.canDiscount ?: sync.canDiscount,
+            canCredit = facts.canCredit ?: sync.canCredit
         )
         syncStore.save(sync)
         return if (changed) true else null
@@ -1051,3 +1215,22 @@ data class CategoryReport(
     val usd: Long,
     val lbp: Long
 )
+
+
+/** One line as the till holds it, before it becomes part of a receipt. */
+data class SaleLine(
+    val productId: String,
+    val variantId: String? = null,
+    val name: String,
+    val unit: ProductUnit = ProductUnit.PIECE,
+    val unitPrice: Long,
+    val quantity: Long = 1L
+) {
+    val lineTotal: Long get() = unitPrice * quantity
+}
+
+/** What came of ringing up or voiding: the receipt, or the one reason it did not happen. */
+sealed class SaleResult {
+    data class Saved(val sale: Sale) : SaleResult()
+    data class Refused(val reason: String) : SaleResult()
+}

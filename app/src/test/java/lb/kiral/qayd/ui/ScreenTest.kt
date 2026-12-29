@@ -987,4 +987,62 @@ class ScreenTest {
         assertTheMarkIsOneLine()
         shot("55-signin-360-large-font")
     }
+    @Test
+    fun theTill() {
+        val state = seeded()
+        state.saveProduct(
+            lb.kiral.qayd.Product(
+                id = "p1", name = "كيس رز ٥ كيلو", barcode = "6291041500213",
+                unit = lb.kiral.qayd.ProductUnit.PIECE, category = "مواد غذائية",
+                priceUsd = 550L, priceLbp = 48950000L, createdAt = 1L
+            )
+        )
+        state.saveProduct(
+            lb.kiral.qayd.Product(
+                id = "p2", name = "شاحن تايب سي", barcode = "6291041500999", category = "أجهزة",
+                priceUsd = 800L, priceLbp = 71200000L, createdAt = 2L
+            )
+        )
+        state.saveProduct(
+            lb.kiral.qayd.Product(
+                id = "p3", name = "تصليح شاشة", unit = lb.kiral.qayd.ProductUnit.SERVICE,
+                category = "تصليح", priceUsd = 1500L, createdAt = 3L
+            )
+        )
+        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { TillScreen(state) } } }
+        compose.waitForIdle()
+        compose.onNodeWithTag("shelf-p1").performClick()
+        compose.onNodeWithTag("shelf-p2").performClick()
+        compose.onNodeWithTag("shelf-p2").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("احفظ البيع").assertExists()
+        shot("70-till")
+        // The bottom of the same screen: the total, the discount and the one action that saves it.
+        compose.onNodeWithTag("till-list").performScrollToNode(hasTestTag("till-save"))
+        compose.waitForIdle()
+        shot("72-till-settle")
+    }
+
+    @Test
+    fun theReceipt() {
+        val state = seeded()
+        val ahmed = state.customers.first { it.name == "أحمد صبّاح" }.id
+        val sale = (state.ringUpSale(
+            kind = lb.kiral.qayd.SaleKind.CREDIT,
+            currency = Currency.USD,
+            customerId = ahmed,
+            discount = 5000L,
+            lines = listOf(
+                lb.kiral.qayd.SaleLine(productId = "p1", name = "كيس رز ٥ كيلو", unitPrice = 55000L, quantity = 2L),
+                lb.kiral.qayd.SaleLine(productId = "p2", name = "شاحن تايب سي", unitPrice = 80000L, quantity = 1L)
+            )
+        ) as lb.kiral.qayd.SaleResult.Saved).sale
+        state.route = Route.Receipt(sale.id)
+        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { ReceiptScreen(state, sale.id) } } }
+        compose.waitForIdle()
+        compose.onNodeWithText("الفاتورة", substring = true).assertExists()
+        compose.onNodeWithTag("receipt-share").assertExists()
+        shot("71-receipt")
+    }
+
 }

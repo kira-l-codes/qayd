@@ -5,6 +5,9 @@ import lb.kiral.qayd.Customer
 import lb.kiral.qayd.Entry
 import lb.kiral.qayd.Product
 import lb.kiral.qayd.ProductUnit
+import lb.kiral.qayd.Sale
+import lb.kiral.qayd.SaleKind
+import lb.kiral.qayd.SaleStatus
 import lb.kiral.qayd.Variant
 import lb.kiral.qayd.EntryKind
 import lb.kiral.qayd.Ledger
@@ -55,6 +58,12 @@ data class SyncState(
     val shopId: String = "",
     /** The shop's own switch for the variant control: a display choice, never a data rule. */
     val variantsEnabled: Boolean = false,
+    /**
+     * What this user may do with a sale, when the server says. Null means the server has not said,
+     * and the app falls back to the role: the owner may, an employee may not.
+     */
+    val canDiscount: Boolean? = null,
+    val canCredit: Boolean? = null,
     val lastRev: Long = 0L,
     val lastSyncAt: Long = 0L,
     /** The shop's own revision the phone last applied its settings from, so an old page never wins. */
@@ -77,7 +86,9 @@ data class ShopFacts(
     val categories: List<String>?,
     val rate: Long?,
     val rev: Long,
-    val variantsEnabled: Boolean = false
+    val variantsEnabled: Boolean = false,
+    val canDiscount: Boolean? = null,
+    val canCredit: Boolean? = null
 )
 
 /** The server calls the sync uses, kept behind an interface so tests need no network. */
@@ -182,6 +193,52 @@ object SyncLogic {
     }
 
     /**
+     * A sale rides whole: its lines and its payments travel inside the one mutation, and the server
+     * does the arithmetic. No subtotal or total is sent, so a disagreement cannot arise from a
+     * rounding of ours; what the receipt shows is what the lines add up to.
+     */
+    fun salePayload(s: Sale): JSONObject = JSONObject().apply {
+        put("kind", s.kind.wire)
+        put("currency", s.currency.name)
+        if (s.customerId.isNotBlank()) put("customer_id", s.customerId)
+        put("date", s.date)
+        put("discount", s.discount)
+        val items = JSONArray()
+        for (item in s.items) {
+            items.put(JSONObject().apply {
+                put("product_id", item.productId)
+                put("variant_id", item.variantId ?: JSONObject.NULL)
+                put("name", item.name.take(120))
+                put("unit", item.unit.wire)
+                put("unit_price", item.unitPrice)
+                put("quantity", item.quantity)
+            })
+        }
+        put("items", items)
+        val payments = JSONArray()
+        for (payment in s.payments) {
+            payments.put(JSONObject().apply {
+                put("method", payment.method.wire)
+                put("amount", payment.amount)
+                put("currency", payment.currency.name)
+            })
+        }
+        put("payments", payments)
+    }
+
+    /**
+     * A void is its own mutation: the receipt stays where it is and the server reverses what it
+     * wrote. It carries the revision the sale holds now, because the server refuses a stale one.
+     */
+    fun enqueueVoid(
+        pending: List<PendingMutation>,
+        saleId: String,
+        baseRev: Long,
+        shop: String = ""
+    ): List<PendingMutation> =
+        pending.filterNot { it.id == saleId } + PendingMutation("sale", "void", saleId, baseRev, null, shop)
+
+    /**
      * A newer local change replaces the older queued one for the same record; the base revision stays
      * the one the record had when the first of these edits happened.
      */
@@ -242,7 +299,9 @@ object SyncLogic {
         },
         rate = if (shop.has("rate_lbp_per_usd") && !shop.isNull("rate_lbp_per_usd")) shop.optLong("rate_lbp_per_usd", 0L) else null,
         rev = shop.optLong("rev", 0L),
-        variantsEnabled = shop.optBoolean("variants_enabled", false)
+        variantsEnabled = shop.optBoolean("variants_enabled", false),
+        canDiscount = if (shop.has("can_discount")) shop.optBoolean("can_discount", false) else null,
+        canCredit = if (shop.has("can_credit")) shop.optBoolean("can_credit", false) else null
     )
 
     /**
@@ -255,6 +314,7 @@ object SyncLogic {
         val now = when (m.type) {
             "customer" -> ledger.customers.firstOrNull { it.id == m.id }?.rev
             "entry" -> ledger.entries.firstOrNull { it.id == m.id }?.rev
+            "sale" -> ledger.sales.firstOrNull { it.id == m.id }?.rev
             else -> null
         } ?: return@map m
         if (now == m.baseRev) m else m.copy(baseRev = now)
@@ -266,7 +326,9 @@ object SyncLogic {
      */
     fun orderedForPush(pending: List<PendingMutation>): List<PendingMutation> {
         val first = pending.filter { it.type == "shop" || it.type == "customer" || it.type == "product" }
-        val then = pending.filter { it.type == "entry" || it.type == "variant" }
+        // A sale's lines point at a product and a variant, and a credit sale at a customer, so it
+        // follows all three; a movement the sale derives follows the sale.
+        val then = pending.filter { it.type == "entry" || it.type == "variant" || it.type == "sale" }
         return first + then
     }
 
@@ -274,6 +336,8 @@ object SyncLogic {
     fun parentOf(m: PendingMutation): String? = when (m.type) {
         "entry" -> m.data?.optString("customer_id").orEmpty().ifBlank { null }
         "variant" -> m.data?.optString("product_id").orEmpty().ifBlank { null }
+        // A credit sale needs its customer first; a cash sale has none and needs nothing.
+        "sale" -> m.data?.optString("customer_id").orEmpty().ifBlank { null }
         else -> null
     }
 
@@ -341,12 +405,18 @@ object SyncLogic {
         // and re-queueing it would fight the same battle every sync.
         val kept = conflicts.map { it.id }.toSet()
         var out = pending
+        // A sale that was rung up and voided before it ever reached the server is not sent at all:
+        // the shop never made it. Its two derived rows stay local and net to nothing.
+        val stillborn = ledger.sales.filter { it.rev <= 0L && it.status == SaleStatus.VOIDED }.map { it.id }.toSet()
         for (c in ledger.customers) {
             if (c.rev > 0L || c.id in queued || c.id in kept) continue
             out = out + PendingMutation("customer", "upsert", c.id, 0L, customerPayload(c), shopId)
         }
         for (e in ledger.entries) {
             if (e.rev > 0L || e.id in queued || e.id in kept) continue
+            // A row a sale derives is never pushed: the server writes its own copy of it, with the
+            // same derived id, so sending ours would be a second movement.
+            if (e.saleId.isNotBlank()) continue
             out = out + PendingMutation("entry", "upsert", e.id, 0L, entryPayload(e), shopId)
         }
         for (p in ledger.products) {
@@ -356,6 +426,10 @@ object SyncLogic {
         for (v in ledger.variants) {
             if (v.rev > 0L || v.id in queued || v.id in kept) continue
             out = out + PendingMutation("variant", "upsert", v.id, 0L, variantPayload(v), shopId)
+        }
+        for (s in ledger.sales) {
+            if (s.rev > 0L || s.id in queued || s.id in kept || s.id in stillborn) continue
+            out = out + PendingMutation("sale", "upsert", s.id, 0L, salePayload(s), shopId)
         }
         return out
     }
@@ -410,6 +484,7 @@ object SyncLogic {
         var entries = ledger.entries
         var products = ledger.products
         var variants = ledger.variants
+        var sales = ledger.sales
         for (i in 0 until results.length()) {
             val row = results.optJSONObject(i) ?: continue
             // A conflict is the server's own record coming down on the next pull; adopting its
@@ -431,9 +506,21 @@ object SyncLogic {
                 "entry" -> entries = entries.map { if (it.id == id) it.copy(rev = rev) else it }
                 "product" -> products = products.map { if (it.id == id) it.copy(rev = rev) else it }
                 "variant" -> variants = variants.map { if (it.id == id) it.copy(rev = rev) else it }
+                // An applied void comes back as the same sale with its status and revision moved;
+                // taking both here means the receipt is final without waiting for a pull.
+                "sale" -> sales = sales.map {
+                    if (it.id != id) it
+                    else it.copy(
+                        rev = rev,
+                        status = SaleStatus.of(record.optString("status", it.status.wire)),
+                        subtotal = if (record.has("subtotal")) record.optLong("subtotal", it.subtotal) else it.subtotal,
+                        total = if (record.has("total")) record.optLong("total", it.total) else it.total,
+                        voidedAt = if (record.has("voided_at") && !record.isNull("voided_at")) record.optString("voided_at") else it.voidedAt
+                    )
+                }
             }
         }
-        return Ledger(customers = customers, entries = entries, products = products, variants = variants)
+        return Ledger(customers = customers, entries = entries, products = products, variants = variants, sales = sales)
     }
 
     fun mutationsArray(pending: List<PendingMutation>): JSONArray {
@@ -511,7 +598,8 @@ object SyncLogic {
                 note = row.optString("note"),
                 createdAt = createdAt,
                 category = row.optString("category"),
-                rev = rev
+                rev = rev,
+                saleId = row.optString("sale_id")
             )
             if (index >= 0) entries[index] = entry else entries.add(entry)
         }
@@ -581,7 +669,71 @@ object SyncLogic {
             if (index >= 0) variants[index] = variant else variants.add(variant)
         }
 
-        return Ledger(customers = customers, entries = entries, products = products, variants = variants).ordered()
+        val sales = ledger.sales.toMutableList()
+        val remoteSales = pull.optJSONArray("sales") ?: JSONArray()
+        for (i in 0 until remoteSales.length()) {
+            val row = remoteSales.optJSONObject(i) ?: continue
+            val id = row.optString("id")
+            if (id.isBlank()) continue
+            if (row.optBoolean("deleted", false)) {
+                sales.removeAll { it.id == id }
+                continue
+            }
+            val rev = row.optLong("rev", 0L)
+            val index = sales.indexOfFirst { it.id == id }
+            if (index >= 0 && sales[index].rev >= rev) continue
+            val createdAt = if (index >= 0) sales[index].createdAt else now
+            val items = ArrayList<lb.kiral.qayd.SaleItem>()
+            val itemRows = row.optJSONArray("items") ?: JSONArray()
+            for (j in 0 until itemRows.length()) {
+                val line = itemRows.optJSONObject(j) ?: continue
+                items += lb.kiral.qayd.SaleItem(
+                    id = line.optString("id"),
+                    saleId = line.optString("sale_id").ifBlank { id },
+                    productId = line.optString("product_id"),
+                    variantId = line.optString("variant_id").ifBlank { null },
+                    name = line.optString("name"),
+                    unit = ProductUnit.of(line.optString("unit", "piece")),
+                    unitPrice = line.optLong("unit_price", 0L),
+                    quantity = line.optLong("quantity", 1L),
+                    lineTotal = line.optLong("line_total", 0L),
+                    rev = line.optLong("rev", 0L)
+                )
+            }
+            val payments = ArrayList<lb.kiral.qayd.SalePayment>()
+            val paymentRows = row.optJSONArray("payments") ?: JSONArray()
+            for (j in 0 until paymentRows.length()) {
+                val pay = paymentRows.optJSONObject(j) ?: continue
+                payments += lb.kiral.qayd.SalePayment(
+                    id = pay.optString("id"),
+                    saleId = pay.optString("sale_id").ifBlank { id },
+                    method = lb.kiral.qayd.PaymentMethod.of(pay.optString("method", "cash")),
+                    amount = pay.optLong("amount", 0L),
+                    currency = runCatching { Currency.valueOf(pay.optString("currency", Currency.USD.name)) }.getOrDefault(Currency.USD),
+                    rev = pay.optLong("rev", 0L)
+                )
+            }
+            val sale = Sale(
+                id = id,
+                customerId = row.optString("customer_id"),
+                userId = row.optString("user_id"),
+                kind = SaleKind.of(row.optString("kind", "cash")),
+                currency = runCatching { Currency.valueOf(row.optString("currency", Currency.USD.name)) }.getOrDefault(Currency.USD),
+                subtotal = row.optLong("subtotal", 0L),
+                discount = row.optLong("discount", 0L),
+                total = row.optLong("total", 0L),
+                status = SaleStatus.of(row.optString("status", "completed")),
+                date = row.optString("date"),
+                voidedAt = if (row.has("voided_at") && !row.isNull("voided_at")) row.optString("voided_at") else "",
+                items = items,
+                payments = payments,
+                createdAt = createdAt,
+                rev = rev
+            )
+            if (index >= 0) sales[index] = sale else sales.add(sale)
+        }
+
+        return Ledger(customers = customers, entries = entries, products = products, variants = variants, sales = sales).ordered()
     }
 }
 

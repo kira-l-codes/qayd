@@ -51,6 +51,8 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.PointOfSale
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Inventory2
@@ -1164,6 +1166,25 @@ fun HomeMenuSheet(state: QaydState, onExport: () -> Unit, onImport: () -> Unit) 
     val colors = Qayd.colors
     val scope = rememberCoroutineScope()
     OverlaySheet(title = "قيد", onDismiss = { state.showMenu = false }) {
+        // The counter, first: it is what the shop does all day.
+        SheetAction(
+            Icons.Rounded.PointOfSale,
+            "بيع جديد",
+            onClick = {
+                state.showMenu = false
+                state.route = Route.Till
+            },
+            value = "الفواتير"
+        )
+        SheetAction(
+            Icons.Rounded.ReceiptLong,
+            "المبيعات",
+            onClick = {
+                state.showMenu = false
+                state.route = Route.Sales
+            },
+            value = salesCountLabel(state.sales.size)
+        )
         // What the shop sells: the shelf, before anything about the server.
         SheetAction(
             Icons.Rounded.Inventory2,

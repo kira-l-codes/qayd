@@ -62,6 +62,8 @@ class SyncStore(private val dir: File) {
             shopName = root.optString("shopName"),
             shopId = root.optString("shopId"),
             variantsEnabled = root.optBoolean("variantsEnabled", false),
+            canDiscount = if (root.has("canDiscount")) root.optBoolean("canDiscount", false) else null,
+            canCredit = if (root.has("canCredit")) root.optBoolean("canCredit", false) else null,
             lastRev = root.optLong("lastRev", 0L),
             lastSyncAt = root.optLong("lastSyncAt", 0L),
             shopRev = root.optLong("shopRev", 0L),
@@ -80,6 +82,8 @@ class SyncStore(private val dir: File) {
             put("shopName", state.shopName)
             put("shopId", state.shopId)
             put("variantsEnabled", state.variantsEnabled)
+            state.canDiscount?.let { put("canDiscount", it) }
+            state.canCredit?.let { put("canCredit", it) }
             put("lastRev", state.lastRev)
             put("lastSyncAt", state.lastSyncAt)
             put("shopRev", state.shopRev)

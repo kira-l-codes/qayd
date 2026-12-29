@@ -53,7 +53,12 @@ data class Entry(
     /** One category for this debt, such as أجهزة or سلفة. Blank when he left it out. */
     val category: String = "",
     /** The server's revision of this entry when it was last synced; zero until it has been synced. */
-    val rev: Long = 0L
+    val rev: Long = 0L,
+    /**
+     * The sale this row came from, when it did: the debt a credit sale writes, and the reversal a
+     * void writes. Blank on a movement he wrote himself.
+     */
+    val saleId: String = ""
 )
 
 /** What a product is sold by: a piece on the shelf, or a service he performs. */
@@ -114,18 +119,131 @@ data class Variant(
     val rev: Long = 0L
 )
 
+/** How a sale was settled: cash over the counter, or on the customer's account. */
+enum class SaleKind {
+    CASH,
+    CREDIT;
+
+    val wire: String get() = name.lowercase()
+
+    val titleAr: String get() = if (this == CASH) "نقداً" else "دين"
+
+    companion object {
+        fun of(wire: String): SaleKind = if (wire.equals("credit", true)) CREDIT else CASH
+    }
+}
+
+/** A completed sale stands; a voided one keeps its place on the receipt but no longer counts. */
+enum class SaleStatus {
+    COMPLETED,
+    VOIDED;
+
+    val wire: String get() = name.lowercase()
+
+    companion object {
+        fun of(wire: String): SaleStatus = if (wire.equals("voided", true)) VOIDED else COMPLETED
+    }
+}
+
+/** How the money came in. A credit sale takes no payment at all. */
+enum class PaymentMethod {
+    CASH,
+    CARD,
+    TRANSFER;
+
+    val wire: String get() = name.lowercase()
+
+    val titleAr: String get() = when (this) {
+        CASH -> "نقداً"
+        CARD -> "بطاقة"
+        TRANSFER -> "حوالة"
+    }
+
+    companion object {
+        fun of(wire: String): PaymentMethod = when (wire.lowercase()) {
+            "card" -> CARD
+            "transfer" -> TRANSFER
+            else -> CASH
+        }
+    }
+}
+
+/**
+ * One line of a sale, kept as it was rung up: the name, the unit and the price are copied here and
+ * never read back from the product, so editing or archiving a product leaves an old receipt alone.
+ */
+data class SaleItem(
+    val id: String,
+    val saleId: String,
+    val productId: String,
+    val variantId: String? = null,
+    val name: String,
+    val unit: ProductUnit = ProductUnit.PIECE,
+    val unitPrice: Long,
+    val quantity: Long = 1L,
+    val lineTotal: Long = unitPrice * quantity,
+    val rev: Long = 0L
+)
+
+/** One payment against a sale, in the sale's own currency. */
+data class SalePayment(
+    val id: String,
+    val saleId: String,
+    val method: PaymentMethod = PaymentMethod.CASH,
+    val amount: Long,
+    val currency: Currency,
+    val rev: Long = 0L
+)
+
+/**
+ * A receipt. Money is in hundredths of [currency], the same unit as an entry's amount, and the
+ * arithmetic is the server's: subtotal is the sum of the lines, total is subtotal minus discount.
+ * Only a credit sale touches the ledger, through one debt entry whose id is derived from [id].
+ */
+data class Sale(
+    val id: String,
+    val customerId: String = "",
+    val userId: String = "",
+    val kind: SaleKind = SaleKind.CASH,
+    val currency: Currency = Currency.USD,
+    val subtotal: Long = 0L,
+    val discount: Long = 0L,
+    val total: Long = 0L,
+    val status: SaleStatus = SaleStatus.COMPLETED,
+    val date: String = "",
+    val voidedAt: String = "",
+    val items: List<SaleItem> = emptyList(),
+    val payments: List<SalePayment> = emptyList(),
+    val createdAt: Long = 0L,
+    val rev: Long = 0L
+) {
+    /** What the lines add up to, whatever was stored. */
+    val linesTotal: Long get() = items.sumOf { it.unitPrice * it.quantity }
+
+    val isVoided: Boolean get() = status == SaleStatus.VOIDED
+
+    /** How many pieces the receipt carries, for the statement's «بضاعة — N أصناف». */
+    val pieceCount: Int get() = items.size
+
+    /** What was handed over, whatever the method. */
+    val paidTotal: Long get() = payments.sumOf { it.amount }
+}
+
 data class Ledger(
     val customers: List<Customer> = emptyList(),
     val entries: List<Entry> = emptyList(),
     val products: List<Product> = emptyList(),
-    val variants: List<Variant> = emptyList()
+    val variants: List<Variant> = emptyList(),
+    val sales: List<Sale> = emptyList()
 ) {
     /** Newest customer first, which is the order the file is read in. */
     fun ordered(): Ledger = copy(
         customers = customers.sortedWith(compareByDescending<Customer> { it.createdAt }.thenBy { it.name }),
         entries = entries.sortedWith(compareByDescending<Entry> { it.createdAt }),
         products = products.sortedWith(compareBy<Product> { it.name }),
-        variants = variants.sortedWith(compareBy<Variant> { it.createdAt })
+        variants = variants.sortedWith(compareBy<Variant> { it.createdAt }),
+        // Newest receipt first, which is the order the sales list reads in.
+        sales = sales.sortedWith(compareByDescending<Sale> { it.createdAt }.thenByDescending { it.date })
     )
 }
 

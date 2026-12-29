@@ -5,8 +5,14 @@ import lb.kiral.qayd.Customer
 import lb.kiral.qayd.Entry
 import lb.kiral.qayd.EntryKind
 import lb.kiral.qayd.Ledger
+import lb.kiral.qayd.PaymentMethod
 import lb.kiral.qayd.Product
 import lb.kiral.qayd.ProductUnit
+import lb.kiral.qayd.Sale
+import lb.kiral.qayd.SaleItem
+import lb.kiral.qayd.SaleKind
+import lb.kiral.qayd.SalePayment
+import lb.kiral.qayd.SaleStatus
 import lb.kiral.qayd.Variant
 import lb.kiral.qayd.Settings
 import org.json.JSONArray
@@ -59,7 +65,8 @@ class Store(val dir: File) {
                 customers = customersFrom(root.optJSONArray("customers")),
                 entries = entriesFrom(root.optJSONArray("entries")),
                 products = productsFrom(root.optJSONArray("products")),
-                variants = variantsFrom(root.optJSONArray("variants"))
+                variants = variantsFrom(root.optJSONArray("variants")),
+                sales = salesFrom(root.optJSONArray("sales"))
             ).ordered()
         }.getOrElse {
             damaged += ledgerFile.name
@@ -101,6 +108,9 @@ class Store(val dir: File) {
         for (variant in ledger.variants) variants.put(variantToJson(variant))
         root.put("products", products)
         root.put("variants", variants)
+        val sales = JSONArray()
+        for (sale in ledger.sales) sales.put(saleToJson(sale))
+        root.put("sales", sales)
         return root.toString()
     }
 
@@ -234,6 +244,108 @@ class Store(val dir: File) {
         return list
     }
 
+    private fun saleToJson(s: Sale): JSONObject = JSONObject().apply {
+        put("id", s.id)
+        put("customerId", s.customerId)
+        put("userId", s.userId)
+        put("kind", s.kind.name)
+        put("currency", s.currency.name)
+        put("subtotal", s.subtotal)
+        put("discount", s.discount)
+        put("total", s.total)
+        put("status", s.status.name)
+        put("date", s.date)
+        put("voidedAt", s.voidedAt)
+        put("createdAt", s.createdAt)
+        put("rev", s.rev)
+        val items = JSONArray()
+        for (item in s.items) {
+            items.put(JSONObject().apply {
+                put("id", item.id)
+                put("saleId", item.saleId)
+                put("productId", item.productId)
+                item.variantId?.let { put("variantId", it) }
+                put("name", item.name)
+                put("unit", item.unit.name)
+                put("unitPrice", item.unitPrice)
+                put("quantity", item.quantity)
+                put("lineTotal", item.lineTotal)
+                put("rev", item.rev)
+            })
+        }
+        put("items", items)
+        val payments = JSONArray()
+        for (payment in s.payments) {
+            payments.put(JSONObject().apply {
+                put("id", payment.id)
+                put("saleId", payment.saleId)
+                put("method", payment.method.name)
+                put("amount", payment.amount)
+                put("currency", payment.currency.name)
+                put("rev", payment.rev)
+            })
+        }
+        put("payments", payments)
+    }
+
+    private fun salesFrom(array: JSONArray?): List<Sale> {
+        if (array == null) return emptyList()
+        val list = ArrayList<Sale>(array.length())
+        for (index in 0 until array.length()) {
+            val row = array.optJSONObject(index) ?: continue
+            val id = row.optString("id")
+            if (id.isBlank()) continue
+            val items = ArrayList<SaleItem>()
+            val itemRows = row.optJSONArray("items") ?: JSONArray()
+            for (i in 0 until itemRows.length()) {
+                val line = itemRows.optJSONObject(i) ?: continue
+                items += SaleItem(
+                    id = line.optString("id"),
+                    saleId = line.optString("saleId").ifBlank { id },
+                    productId = line.optString("productId"),
+                    variantId = line.optString("variantId").ifBlank { null },
+                    name = line.optString("name"),
+                    unit = runCatching { ProductUnit.valueOf(line.optString("unit", ProductUnit.PIECE.name)) }.getOrDefault(ProductUnit.PIECE),
+                    unitPrice = line.optLong("unitPrice", 0L),
+                    quantity = line.optLong("quantity", 1L),
+                    lineTotal = line.optLong("lineTotal", 0L),
+                    rev = line.optLong("rev", 0L)
+                )
+            }
+            val payments = ArrayList<SalePayment>()
+            val paymentRows = row.optJSONArray("payments") ?: JSONArray()
+            for (i in 0 until paymentRows.length()) {
+                val pay = paymentRows.optJSONObject(i) ?: continue
+                payments += SalePayment(
+                    id = pay.optString("id"),
+                    saleId = pay.optString("saleId").ifBlank { id },
+                    method = PaymentMethod.of(pay.optString("method", "cash")),
+                    amount = pay.optLong("amount", 0L),
+                    currency = runCatching { Currency.valueOf(pay.optString("currency", Currency.USD.name)) }.getOrDefault(Currency.USD),
+                    rev = pay.optLong("rev", 0L)
+                )
+            }
+            list += Sale(
+                id = id,
+                customerId = row.optString("customerId"),
+                userId = row.optString("userId"),
+                kind = SaleKind.of(row.optString("kind", "cash")),
+                currency = runCatching { Currency.valueOf(row.optString("currency", Currency.USD.name)) }.getOrDefault(Currency.USD),
+                subtotal = row.optLong("subtotal", 0L),
+                discount = row.optLong("discount", 0L),
+                total = row.optLong("total", 0L),
+                status = SaleStatus.of(row.optString("status", "completed")),
+                date = row.optString("date"),
+                voidedAt = row.optString("voidedAt"),
+                items = items,
+                payments = payments,
+                createdAt = row.optLong("createdAt", 0L),
+                rev = row.optLong("rev", 0L)
+            )
+        }
+        return list
+    }
+
     private fun customersFrom(array: JSONArray?): List<Customer> {
         if (array == null) return emptyList()
         val list = ArrayList<Customer>(array.length())
@@ -276,7 +388,8 @@ class Store(val dir: File) {
                 note = row.optString("note"),
                 createdAt = row.optLong("createdAt", 0L),
                 category = row.optString("category"),
-                rev = row.optLong("rev", 0L)
+                rev = row.optLong("rev", 0L),
+                saleId = row.optString("saleId")
             )
         }
         return list
@@ -304,6 +417,7 @@ class Store(val dir: File) {
         put("createdAt", entry.createdAt)
         put("category", entry.category)
         put("rev", entry.rev)
+        if (entry.saleId.isNotBlank()) put("saleId", entry.saleId)
     }
 
     /** Reads the file, and its `.bak` when the file itself cannot be read. */
