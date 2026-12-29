@@ -11,6 +11,13 @@ on:
       tag:
         description: "Version to build and publish, e.g. v1.0.0"
         required: true
+      # A branch build is allowed, but only when someone says out loud that it is a pre-release.
+      # Without this, the run stops before it builds anything: what this workflow builds becomes a
+      # published release, and the app reads the newest published release as its update.
+      prerelease:
+        description: "Build a pre-release from a branch (it will never become Latest)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -67,6 +74,43 @@ jobs:
           chmod 600 "$RUNNER_TEMP/keys/keystore.properties"
           echo "QAYD_KEYSTORE_PROPERTIES=$RUNNER_TEMP/keys/keystore.properties" >> "$GITHUB_ENV"
 
+      # Which branch this build actually comes from, decided before anything is built.
+      - name: Where does this build come from
+        id: origin
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=200 origin "+refs/heads/main:refs/remotes/origin/main" || true
+          ON_MAIN="false"
+          case "${{ github.event_name }}" in
+            workflow_dispatch)
+              [ "${GITHUB_REF}" = "refs/heads/main" ] && ON_MAIN="true"
+              ;;
+            push)
+              if git merge-base --is-ancestor "${GITHUB_SHA}" refs/remotes/origin/main 2>/dev/null; then
+                ON_MAIN="true"
+              fi
+              ;;
+          esac
+          echo "on_main=$ON_MAIN" >> "$GITHUB_OUTPUT"
+          echo "This run is on ${GITHUB_REF}; on main: $ON_MAIN"
+
+      # Nothing from a branch reaches Latest. A dispatch on a branch must say prerelease=true, and a
+      # tag that is not an ancestor of main is refused outright: those are the two ways a build that
+      # was never reviewed could have become the version every shopkeeper is offered.
+      - name: Refuse a build that would become Latest without being on main
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.origin.outputs.on_main }}" = "true" ]; then
+            echo "On main: this build may publish as a normal release."
+            exit 0
+          fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.prerelease }}" = "true" ]; then
+            echo "Branch build with prerelease=true: it will publish as a pre-release and never touch Latest."
+            exit 0
+          fi
+          echo "::error::This workflow publishes what it builds, and ${GITHUB_REF} is not main. Builds from a branch are pre-release only: re-run with the 'prerelease' input set to true, or dispatch it from main."
+          exit 1
+
       - name: Resolve the version
         run: |
           set -euo pipefail
@@ -116,7 +160,13 @@ jobs:
               --notes "نسخة موقّعة. ثبّتها فوق النسخة السابقة، والبيانات على الهاتف تبقى كما هي."
           fi
           gh release upload "$TAG" "qayd-${TAG}.apk" --clobber
-          gh release edit "$TAG" --draft=false
+          # Only a build from main may become the newest published release, which is what the app
+          # reads as its update. Anything else is published as a pre-release, every time.
+          if [ "${{ steps.origin.outputs.on_main }}" = "true" ] && [ "${{ inputs.prerelease }}" != "true" ]; then
+            gh release edit "$TAG" --draft=false --latest
+          else
+            gh release edit "$TAG" --draft=false --prerelease
+          fi
 
       # A failed build leaves nothing behind: no tag, no empty release to open.
       - name: Leave nothing behind when the build fails
