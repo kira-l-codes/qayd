@@ -407,4 +407,60 @@ class SalesTest {
         assertTrue(state.sync.pending.none { it.id == sale.id })
         assertEquals(SaleStatus.VOIDED, state.sale(sale.id)!!.status)
     }
+    // ---- what the server grants
+
+    @Test
+    fun anEmployeeWithTheGrantSeesTheControlAndOneWithoutItDoesNot() {
+        val granted = shop(role = "employee")
+        granted.seedPermissions(canDiscount = true, canCredit = false)
+        assertTrue(granted.canDiscount)
+        assertFalse(granted.canCredit)
+
+        val plain = shop(role = "employee")
+        plain.seedPermissions(canDiscount = false, canCredit = false)
+        assertFalse(plain.canDiscount)
+        assertFalse(plain.canCredit)
+
+        // The grant is what decides, not the word on the account.
+        val ownerWithout = shop(role = "owner")
+        ownerWithout.seedPermissions(canDiscount = false, canCredit = false)
+        assertFalse(ownerWithout.canDiscount)
+        assertFalse(ownerWithout.canCredit)
+        val refused = ownerWithout.ringUpSale(
+            kind = SaleKind.CREDIT,
+            currency = Currency.USD,
+            customerId = ownerWithout.customers.first().id,
+            discount = 0L,
+            lines = listOf(line())
+        )
+        assertTrue(refused is SaleResult.Refused)
+    }
+
+    // ---- the statement's wording
+
+    @Test
+    fun aSaleRowOnTheStatementReadsItsLineCountAndAnOrdinaryRowIsUnchanged() {
+        assertEquals("بضاعة — صنف واحد", Statement.saleLine(1))
+        assertEquals("بضاعة — صنفين", Statement.saleLine(2))
+        assertEquals("بضاعة — 3 أصناف", Statement.saleLine(3))
+        assertEquals("بضاعة — 10 أصناف", Statement.saleLine(10))
+        assertEquals("بضاعة — 11 صنفًا", Statement.saleLine(11))
+
+        val fromSale = Entry(
+            id = "e1", customerId = "c1", kind = EntryKind.DEBT, amount = 110000L,
+            currency = Currency.USD, date = "2026-12-29", note = "", createdAt = 1L,
+            saleId = "s1", saleItemsCount = 2
+        )
+        assertEquals("بضاعة — صنفين", Statement.details(fromSale))
+        assertEquals("بضاعة — صنفين", lb.kiral.qayd.ui.kindLine(fromSale))
+
+        val ordinary = Entry(
+            id = "e2", customerId = "c1", kind = EntryKind.DEBT, amount = 125000L,
+            currency = Currency.USD, date = "2026-12-29", note = "جهاز", createdAt = 2L,
+            category = "أجهزة"
+        )
+        assertEquals("دين · أجهزة · جهاز", Statement.details(ordinary))
+        assertEquals("دين · أجهزة", lb.kiral.qayd.ui.kindLine(ordinary))
+    }
+
 }

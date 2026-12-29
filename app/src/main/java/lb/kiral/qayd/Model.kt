@@ -58,7 +58,12 @@ data class Entry(
      * The sale this row came from, when it did: the debt a credit sale writes, and the reversal a
      * void writes. Blank on a movement he wrote himself.
      */
-    val saleId: String = ""
+    val saleId: String = "",
+    /**
+     * How many lines the sale behind this row had, as the server counts them. Zero on a movement he
+     * wrote himself. Only the wording of the row reads it; the amount and the kind never change.
+     */
+    val saleItemsCount: Int = 0
 )
 
 /** What a product is sold by: a piece on the shelf, or a service he performs. */

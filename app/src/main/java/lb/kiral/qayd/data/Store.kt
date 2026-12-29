@@ -389,7 +389,8 @@ class Store(val dir: File) {
                 createdAt = row.optLong("createdAt", 0L),
                 category = row.optString("category"),
                 rev = row.optLong("rev", 0L),
-                saleId = row.optString("saleId")
+                saleId = row.optString("saleId"),
+                saleItemsCount = row.optInt("saleItemsCount", 0)
             )
         }
         return list
@@ -418,6 +419,7 @@ class Store(val dir: File) {
         put("category", entry.category)
         put("rev", entry.rev)
         if (entry.saleId.isNotBlank()) put("saleId", entry.saleId)
+        if (entry.saleItemsCount > 0) put("saleItemsCount", entry.saleItemsCount)
     }
 
     /** Reads the file, and its `.bak` when the file itself cannot be read. */

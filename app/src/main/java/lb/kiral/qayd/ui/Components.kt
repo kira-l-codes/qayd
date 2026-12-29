@@ -105,6 +105,7 @@ import lb.kiral.qayd.Ledger
 import lb.kiral.qayd.Money
 import lb.kiral.qayd.QDate
 import lb.kiral.qayd.Sound
+import lb.kiral.qayd.Statement
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -607,8 +608,9 @@ private fun BalanceFigure(
     }
 }
 
-/** "دين · أجهزة", or «دفعة · —» when the movement carries no category. */
+/** "دين · أجهزة", «دفعة · —», or «بضاعة — صنفين» when the row came from a sale. */
 fun kindLine(entry: Entry): String {
+    if (entry.saleId.isNotBlank() && entry.kind == EntryKind.DEBT) return Statement.saleLine(entry.saleItemsCount)
     val kind = if (entry.kind == EntryKind.DEBT) "دين" else "دفعة"
     return kind + " · " + entry.category.ifBlank { "—" }
 }

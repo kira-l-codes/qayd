@@ -94,6 +94,8 @@ class ScreenTest {
             val id = state.customers.first { it.name == "زبون إضافي ${index + 1}" }.id
             state.saveEntry(id, EntryKind.DEBT, 5000L + index * 1500L, Currency.USD, "2026-12-1${index % 9}", "")
         }
+        // The owner's account, as the server describes it: all three grants on.
+        state.seedPermissions(canDiscount = true, canCredit = true, canManageProducts = true)
         state.message = null
         return state
     }
@@ -1043,6 +1045,73 @@ class ScreenTest {
         compose.onNodeWithText("الفاتورة", substring = true).assertExists()
         compose.onNodeWithTag("receipt-share").assertExists()
         shot("71-receipt")
+    }
+
+    @Test
+    fun theTillForAnEmployeeWithTheDiscountGrant() {
+        val state = seeded()
+        state.seedSession(
+            baseUrl = "https://qayd.test",
+            userName = "سامر",
+            shopName = "محل الهواتف",
+            conflicts = emptyList(),
+            role = "employee",
+            canDiscount = true,
+            canCredit = false
+        )
+        state.saveProduct(
+            lb.kiral.qayd.Product(
+                id = "p1", name = "كيس رز ٥ كيلو", category = "مواد غذائية",
+                priceUsd = 550L, priceLbp = 48950000L, createdAt = 1L
+            )
+        )
+        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { TillScreen(state) } } }
+        compose.waitForIdle()
+        // Granted the discount, refused the credit: one control is there, the other is not there at all.
+        compose.onNodeWithTag("till-discount").assertExists()
+        compose.onAllNodesWithTag("till-credit").assertCountEquals(0)
+        shot("73-till-employee-granted")
+    }
+
+    @Test
+    fun theTillForAnEmployeeWithoutTheGrants() {
+        val state = seeded()
+        state.seedSession(
+            baseUrl = "https://qayd.test",
+            userName = "سامر",
+            shopName = "محل الهواتف",
+            conflicts = emptyList(),
+            role = "employee",
+            canDiscount = false,
+            canCredit = false
+        )
+        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { TillScreen(state) } } }
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("till-discount").assertCountEquals(0)
+        compose.onAllNodesWithTag("till-credit").assertCountEquals(0)
+    }
+
+    @Test
+    fun theStatementWithASaleRow() {
+        val state = seeded()
+        val ahmed = state.customers.first { it.name == "أحمد صبّاح" }.id
+        // A two-line sale on credit: its debt reads «بضاعة — صنفين» on the statement.
+        state.ringUpSale(
+            kind = lb.kiral.qayd.SaleKind.CREDIT,
+            currency = Currency.USD,
+            customerId = ahmed,
+            discount = 0L,
+            lines = listOf(
+                lb.kiral.qayd.SaleLine(productId = "p1", name = "كيس رز ٥ كيلو", unitPrice = 55000L, quantity = 2L),
+                lb.kiral.qayd.SaleLine(productId = "p2", name = "شاحن تايب سي", unitPrice = 80000L, quantity = 1L)
+            )
+        )
+        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { StatementScreen(state, ahmed) } } }
+        compose.waitForIdle()
+        // The sheet is the printed picture itself, so the wording is read in the unit test and seen
+        // here in the pixels rather than searched for as a text node.
+        compose.onNodeWithTag("statement").assertExists()
+        shot("74-statement-sale-row")
     }
 
 }

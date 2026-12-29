@@ -493,12 +493,18 @@ class QaydState(
     /** Newest first, which is how the sales list reads. */
     val sales: List<Sale> get() = ledger.sales
 
-    /** The shop's own man may discount and may sell on credit; an employee only when granted it. */
-    val canDiscount: Boolean get() = sync.canDiscount ?: !sync.isEmployee
+    /**
+     * What the server says this account may do. The role is only a word on the screen: the three
+     * flags decide the controls, and the server's refusal stays the real gate. Before the flags have
+     * arrived, nothing is granted.
+     */
+    val canDiscount: Boolean get() = sync.canDiscount == true
 
-    val canCredit: Boolean get() = sync.canCredit ?: !sync.isEmployee
+    val canCredit: Boolean get() = sync.canCredit == true
 
-    /** Only the owner voids, and only on the day of the sale. The server enforces the same two. */
+    val canManageProducts: Boolean get() = sync.canManageProducts == true
+
+    /** Voiding is the owner's by the contract, not by a flag: only he may, and only on the same day. */
     val canVoid: Boolean get() = !sync.isEmployee
 
     fun canVoid(sale: Sale): Boolean =
@@ -579,7 +585,8 @@ class QaydState(
                 date = date,
                 note = "",
                 createdAt = createdAt,
-                saleId = saleId
+                saleId = saleId,
+                saleItemsCount = items.size
             )
         } else {
             ledger.entries
@@ -885,6 +892,9 @@ class QaydState(
                 userName = user?.optString("name") ?: "",
                 userEmail = user?.optString("email") ?: email.trim(),
                 role = user?.optString("role") ?: "employee",
+                canDiscount = SyncLogic.userFacts(user).canDiscount,
+                canCredit = SyncLogic.userFacts(user).canCredit,
+                canManageProducts = SyncLogic.userFacts(user).canManageProducts,
                 shopName = shop?.optString("name") ?: "",
                 shopId = shopId,
                 lastRev = 0L,
@@ -962,15 +972,33 @@ class QaydState(
         userName: String,
         shopName: String,
         conflicts: List<SyncConflict>,
-        role: String = "owner"
+        role: String = "owner",
+        canDiscount: Boolean? = null,
+        canCredit: Boolean? = null,
+        canManageProducts: Boolean? = null
     ) {
+        // The owner is granted all three by the server; an employee only what is passed in here.
+        val owner = role == "owner"
         sync = sync.copy(
             baseUrl = baseUrl,
             token = "tok-screen",
             userName = userName,
             shopName = shopName,
             role = role,
-            conflicts = conflicts
+            conflicts = conflicts,
+            canDiscount = canDiscount ?: owner,
+            canCredit = canCredit ?: owner,
+            canManageProducts = canManageProducts ?: owner
+        )
+        syncStore.save(sync)
+    }
+
+    /** Puts the account's permissions in place, as /me would, for the screen and sync tests. */
+    internal fun seedPermissions(canDiscount: Boolean, canCredit: Boolean, canManageProducts: Boolean = false) {
+        sync = sync.copy(
+            canDiscount = canDiscount,
+            canCredit = canCredit,
+            canManageProducts = canManageProducts
         )
         syncStore.save(sync)
     }
@@ -1009,6 +1037,10 @@ class QaydState(
         var shopNotice = false
         var failure: String? = null
         try {
+            // What he may do is the server's to say, and a grant made on the dashboard must reach
+            // this phone without him signing in again. A failed call leaves what we already hold.
+            val me = runCatching { transport.me(sync.baseUrl, sync.token) }.getOrNull()
+            if (me != null && sync.token == session.token) applyMe(me)
             // A change made under another shop is never sent to this one.
             val mine = SyncLogic.forShop(sync.pending, sync.shopId)
             if (mine.size != sync.pending.size) {
@@ -1172,6 +1204,21 @@ class QaydState(
      * arrives late never wins; a null rate keeps the phone's own, and an empty list is a real list.
      * Returns true when something actually changed.
      */
+    /** Takes the account's permissions from /me, keeping the ones the server did not mention. */
+    private fun applyMe(response: JSONObject) {
+        val user = response.optJSONObject("user") ?: return
+        val facts = SyncLogic.userFacts(user)
+        val next = sync.copy(
+            canDiscount = facts.canDiscount ?: sync.canDiscount,
+            canCredit = facts.canCredit ?: sync.canCredit,
+            canManageProducts = facts.canManageProducts ?: sync.canManageProducts
+        )
+        if (next != sync) {
+            sync = next
+            syncStore.save(sync)
+        }
+    }
+
     private fun applyShop(shop: JSONObject?): Boolean? {
         if (shop == null) return null
         val facts = SyncLogic.shopFacts(shop)

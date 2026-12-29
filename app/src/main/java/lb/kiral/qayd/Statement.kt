@@ -62,12 +62,28 @@ object Statement {
         balance = rows.lastOrNull()?.balance ?: 0L
     )
 
-    /** «دين · أجهزة», «دفعة», and the note when there is one. */
+    /**
+     * What a row that came from a sale says: «بضاعة — صنف واحد», «بضاعة — صنفين», «بضاعة — N أصناف»
+     * up to ten, and «بضاعة — N صنفًا» from eleven. It is a description only: the amount, the kind
+     * and every total stay exactly what the entry says.
+     */
+    fun saleLine(itemsCount: Int): String = when {
+        itemsCount <= 0 -> "بضاعة"
+        itemsCount == 1 -> "بضاعة — صنف واحد"
+        itemsCount == 2 -> "بضاعة — صنفين"
+        itemsCount in 3..10 -> "بضاعة — $itemsCount أصناف"
+        else -> "بضاعة — $itemsCount صنفًا"
+    }
+
+    /** «دين · أجهزة», «دفعة», «بضاعة — صنفين» for a sale, and the note when there is one. */
     fun details(entry: Entry): String {
-        val kind = if (entry.kind == EntryKind.DEBT) "دين" else "دفعة"
         val parts = ArrayList<String>()
-        parts += kind
-        if (entry.kind == EntryKind.DEBT && entry.category.isNotBlank()) parts += entry.category
+        if (entry.saleId.isNotBlank() && entry.kind == EntryKind.DEBT) {
+            parts += saleLine(entry.saleItemsCount)
+        } else {
+            parts += if (entry.kind == EntryKind.DEBT) "دين" else "دفعة"
+            if (entry.kind == EntryKind.DEBT && entry.category.isNotBlank()) parts += entry.category
+        }
         if (entry.note.isNotBlank()) parts += entry.note
         return parts.joinToString(" · ")
     }

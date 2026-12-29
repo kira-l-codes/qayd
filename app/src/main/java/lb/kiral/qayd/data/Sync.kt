@@ -64,6 +64,7 @@ data class SyncState(
      */
     val canDiscount: Boolean? = null,
     val canCredit: Boolean? = null,
+    val canManageProducts: Boolean? = null,
     val lastRev: Long = 0L,
     val lastSyncAt: Long = 0L,
     /** The shop's own revision the phone last applied its settings from, so an old page never wins. */
@@ -94,6 +95,12 @@ data class ShopFacts(
 /** The server calls the sync uses, kept behind an interface so tests need no network. */
 interface SyncTransport {
     suspend fun login(baseUrl: String, email: String, password: String, deviceName: String): JSONObject
+
+    /**
+     * Who the token belongs to and what it may do. The server sends the permissions here and on
+     * login, so a grant made on the dashboard reaches the phone without signing in again.
+     */
+    suspend fun me(baseUrl: String, token: String): JSONObject = JSONObject()
     suspend fun pull(baseUrl: String, token: String, since: Long): JSONObject
     suspend fun push(baseUrl: String, token: String, mutations: JSONArray): JSONObject
 
@@ -287,6 +294,22 @@ object SyncLogic {
     /** The part of the queue that belongs to the signed-in shop; anything else is dropped. */
     fun forShop(pending: List<PendingMutation>, shopId: String): List<PendingMutation> =
         pending.filter { it.shop.isBlank() || it.shop == shopId }
+
+    /** What the user block says this account may do, with "the server did not say" kept apart. */
+    data class UserFacts(
+        val canManageProducts: Boolean? = null,
+        val canDiscount: Boolean? = null,
+        val canCredit: Boolean? = null
+    )
+
+    fun userFacts(user: JSONObject?): UserFacts {
+        if (user == null) return UserFacts()
+        return UserFacts(
+            canManageProducts = if (user.has("can_manage_products")) user.optBoolean("can_manage_products", false) else null,
+            canDiscount = if (user.has("can_discount")) user.optBoolean("can_discount", false) else null,
+            canCredit = if (user.has("can_credit")) user.optBoolean("can_credit", false) else null
+        )
+    }
 
     /**
      * The settings block of a pull. A missing or null rate means "keep the one I have"; an empty
@@ -599,7 +622,8 @@ object SyncLogic {
                 createdAt = createdAt,
                 category = row.optString("category"),
                 rev = rev,
-                saleId = row.optString("sale_id")
+                saleId = row.optString("sale_id"),
+                saleItemsCount = row.optInt("sale_items_count", 0)
             )
             if (index >= 0) entries[index] = entry else entries.add(entry)
         }

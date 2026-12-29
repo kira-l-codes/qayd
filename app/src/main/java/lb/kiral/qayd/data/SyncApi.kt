@@ -22,6 +22,9 @@ object SyncHttp : SyncTransport {
         return call(baseUrl, "POST", "api/v1/login", body, null)
     }
 
+    override suspend fun me(baseUrl: String, token: String): JSONObject =
+        call(baseUrl, "GET", "api/v1/me", null, token)
+
     override suspend fun pull(baseUrl: String, token: String, since: Long): JSONObject =
         call(baseUrl, "GET", "api/v1/sync?since=$since", null, token)
 
