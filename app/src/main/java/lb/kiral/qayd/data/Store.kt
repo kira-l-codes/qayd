@@ -8,6 +8,7 @@ import lb.kiral.qayd.Ledger
 import lb.kiral.qayd.PaymentMethod
 import lb.kiral.qayd.Product
 import lb.kiral.qayd.ProductUnit
+import lb.kiral.qayd.ReminderLog
 import lb.kiral.qayd.Sale
 import lb.kiral.qayd.SaleItem
 import lb.kiral.qayd.SaleKind
@@ -66,7 +67,8 @@ class Store(val dir: File) {
                 entries = entriesFrom(root.optJSONArray("entries")),
                 products = productsFrom(root.optJSONArray("products")),
                 variants = variantsFrom(root.optJSONArray("variants")),
-                sales = salesFrom(root.optJSONArray("sales"))
+                sales = salesFrom(root.optJSONArray("sales")),
+                reminders = remindersFrom(root.optJSONArray("reminders"))
             ).ordered()
         }.getOrElse {
             damaged += ledgerFile.name
@@ -111,6 +113,9 @@ class Store(val dir: File) {
         val sales = JSONArray()
         for (sale in ledger.sales) sales.put(saleToJson(sale))
         root.put("sales", sales)
+        val reminders = JSONArray()
+        for (reminder in ledger.reminders) reminders.put(reminderToJson(reminder))
+        root.put("reminders", reminders)
         return root.toString()
     }
 
@@ -126,6 +131,8 @@ class Store(val dir: File) {
             categories = categoriesFrom(root.optJSONArray("categories")),
             lastCategory = root.optString("lastCategory", ""),
             rateLbpPerUsd = root.optLong("rateLbpPerUsd", 0L),
+            shopPhone = root.optString("shopPhone"),
+            reminderTemplates = templatesFrom(root.optJSONObject("reminderTemplates")),
             serverUrl = root.optString("serverUrl", Settings().serverUrl).ifBlank { Settings().serverUrl }
         )
     }
@@ -140,6 +147,10 @@ class Store(val dir: File) {
         root.put("categories", categories)
         root.put("lastCategory", settings.lastCategory)
         root.put("rateLbpPerUsd", settings.rateLbpPerUsd)
+        root.put("shopPhone", settings.shopPhone)
+        val templates = JSONObject()
+        for ((stage, text) in settings.reminderTemplates) if (text.isNotBlank()) templates.put(stage, text)
+        root.put("reminderTemplates", templates)
         root.put("serverUrl", settings.serverUrl)
         return writeText(settingsFile, root.toString())
     }
@@ -147,6 +158,16 @@ class Store(val dir: File) {
     // ------------------------------------------------------------------ internals
 
     /** A file written before categories existed has none of them: it gets the shop's first list. */
+    private fun templatesFrom(root: JSONObject?): Map<String, String> {
+        if (root == null) return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        for (key in root.keys()) {
+            val text = root.optString(key).trim()
+            if (text.isNotEmpty()) out[key] = text
+        }
+        return out
+    }
+
     private fun categoriesFrom(array: JSONArray?): List<String> {
         if (array == null) return Settings.DEFAULT_CATEGORIES
         val list = ArrayList<String>(array.length())
@@ -238,6 +259,41 @@ class Store(val dir: File) {
                 costLbp = if (row.has("costLbp")) row.optLong("costLbp") else null,
                 isDefault = row.optBoolean("isDefault", false),
                 createdAt = row.optLong("createdAt", 0L),
+                rev = row.optLong("rev", 0L)
+            )
+        }
+        return list
+    }
+
+    private fun reminderToJson(r: ReminderLog): JSONObject = JSONObject().apply {
+        put("id", r.id)
+        put("customerId", r.customerId)
+        put("kind", r.kind)
+        put("stage", r.stage)
+        put("channel", r.channel)
+        put("sentAt", r.sentAt)
+        put("amountUsd", r.amountUsd)
+        put("amountLbp", r.amountLbp)
+        put("rev", r.rev)
+    }
+
+    private fun remindersFrom(array: JSONArray?): List<ReminderLog> {
+        if (array == null) return emptyList()
+        val list = ArrayList<ReminderLog>(array.length())
+        for (index in 0 until array.length()) {
+            val row = array.optJSONObject(index) ?: continue
+            val id = row.optString("id")
+            val customerId = row.optString("customerId")
+            if (id.isBlank() || customerId.isBlank()) continue
+            list += ReminderLog(
+                id = id,
+                customerId = customerId,
+                kind = row.optString("kind", "reminder"),
+                stage = row.optString("stage"),
+                channel = row.optString("channel", "whatsapp"),
+                sentAt = row.optString("sentAt"),
+                amountUsd = row.optLong("amountUsd", 0L),
+                amountLbp = row.optLong("amountLbp", 0L),
                 rev = row.optLong("rev", 0L)
             )
         }
@@ -362,7 +418,8 @@ class Store(val dir: File) {
                 createdAt = row.optLong("createdAt", 0L),
                 promiseDate = row.optString("promiseDate"),
                 accountNo = row.optInt("accountNo", 0),
-                rev = row.optLong("rev", 0L)
+                rev = row.optLong("rev", 0L),
+                disputedAt = row.optString("disputedAt")
             )
         }
         return list
@@ -405,6 +462,7 @@ class Store(val dir: File) {
         put("promiseDate", customer.promiseDate)
         put("accountNo", customer.accountNo)
         put("rev", customer.rev)
+        if (customer.disputedAt.isNotBlank()) put("disputedAt", customer.disputedAt)
     }
 
     private fun entryToJson(entry: Entry): JSONObject = JSONObject().apply {

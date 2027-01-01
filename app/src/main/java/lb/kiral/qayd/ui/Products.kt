@@ -102,7 +102,10 @@ fun ProductsScreen(state: QaydState) {
                 }
             }
             items(shown, key = { it.id }) { product ->
-                ProductRow(product) { state.route = Route.ProductForm(product.id) }
+                ProductRow(product) {
+                    // Reading the shelf is everyone's; changing a product is the granted one's.
+                    if (state.canManageProducts) state.route = Route.ProductForm(product.id)
+                }
             }
         }
 
@@ -142,8 +145,9 @@ fun ProductsScreen(state: QaydState) {
             }
         }
 
-        // Adding a product is the one action on this screen, so it sits where the thumb is.
-        Row(
+        // Adding a product is the one action on this screen, so it sits where the thumb is. An
+        // employee the owner has not granted the catalogue to does not see it at all.
+        if (state.canManageProducts) Row(
             Modifier
                 .align(Alignment.BottomEnd)
                 .windowInsetsPadding(WindowInsets.navigationBars)

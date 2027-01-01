@@ -752,3 +752,43 @@ fun RateSheet(state: QaydState, onDismiss: () -> Unit) {
         }
     }
 }
+
+// --------------------------------------------------------------------------- the shop's number
+
+/**
+ * The number the customer is asked to call. It is written once and dropped into every reminder in
+ * place of «{رقم المحل}», so a message never goes out telling a man to call nowhere.
+ */
+@Composable
+fun ShopPhoneSheet(state: QaydState, onDismiss: () -> Unit) {
+    val colors = Qayd.colors
+    var draft by remember { mutableStateOf(state.settings.shopPhone) }
+    OverlaySheet(title = "رقم المحل", onDismiss = onDismiss) {
+        Text(
+            "الرقم اللي بيشوفه الزبون برسالة التذكير. إذا تركته فاضي، بينكتب «—» بمحلّه.",
+            style = Type.small,
+            color = colors.muted
+        )
+        Spacer(Modifier.height(10.dp))
+        QaydField(
+            value = draft,
+            onValueChange = { draft = it.filter { char -> char.isDigit() || char == '+' || char == ' ' } },
+            tag = "shop-phone-field",
+            label = "الرقم",
+            numeric = true
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PillButton(
+                text = "حفظ",
+                onClick = {
+                    state.setShopPhone(draft)
+                    onDismiss()
+                },
+                modifier = Modifier.weight(1f),
+                testTag = "save-shop-phone"
+            )
+            PillButton("إلغاء", onClick = onDismiss, filled = false, modifier = Modifier.weight(1f))
+        }
+    }
+}

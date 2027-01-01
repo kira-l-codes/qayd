@@ -1114,4 +1114,57 @@ class ScreenTest {
         shot("74-statement-sale-row")
     }
 
+    @Test
+    fun theReminderList() {
+        val state = seeded()
+        val ahmed = state.customers.first { it.name == "أحمد صبّاح" }.id
+        val ali = state.customers.first { it.name == "علي حسن" }.id
+        val marwan = state.customers.first { it.name == "مروان خليل" }.id
+        val today = lb.kiral.qayd.QDate.todayIso()
+        val firm = java.time.LocalDate.parse(today).minusDays(12).toString()
+        val dueToday = today
+        state.setPromise(ahmed, firm)
+        state.setPromise(ali, dueToday)
+        state.setPromise(marwan, java.time.LocalDate.parse(today).minusDays(40).toString())
+        state.setShopPhone("70123456")
+        // One customer says he already paid: he leaves the list and gets nothing.
+        state.setDisputed(marwan, true)
+
+        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { RemindersScreen(state) } } }
+        compose.waitForIdle()
+        compose.onNodeWithTag("reminder-" + ahmed).assertExists()
+        compose.onAllNodesWithTag("reminder-" + marwan).assertCountEquals(0)
+        compose.onNodeWithText("معترضون").assertExists()
+        shot("75-reminders")
+    }
+
+    @Test
+    fun theReminderSheet() {
+        val state = seeded()
+        val ahmed = state.customers.first { it.name == "أحمد صبّاح" }.id
+        val today = lb.kiral.qayd.QDate.todayIso()
+        state.setPromise(ahmed, java.time.LocalDate.parse(today).minusDays(12).toString())
+        state.setShopPhone("70123456")
+        // The same stage already went out today from another device.
+        state.seedReminderForTest(ahmed, "firm", today + "T09:00:00+02:00")
+
+        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { RemindersScreen(state) } } }
+        compose.waitForIdle()
+        compose.onNodeWithTag("reminder-" + ahmed).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("already-reminded", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("stage-FIRM").assertExists()
+        compose.onNodeWithTag("reminder-send").assertExists()
+        shot("76-reminder-sheet")
+    }
+
+    @Test
+    fun anEmployeeWithoutTheCatalogueGrantCannotAddAProduct() {
+        val state = seeded()
+        state.seedPermissions(canDiscount = false, canCredit = false, canManageProducts = false)
+        compose.setContent { QaydTheme(ThemeMode.DARK) { AppBackground { ProductsScreen(state) } } }
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("fab-add-product").assertCountEquals(0)
+    }
+
 }

@@ -4,6 +4,7 @@ import lb.kiral.qayd.Currency
 import lb.kiral.qayd.Customer
 import lb.kiral.qayd.Entry
 import lb.kiral.qayd.Product
+import lb.kiral.qayd.ReminderLog
 import lb.kiral.qayd.ProductUnit
 import lb.kiral.qayd.Sale
 import lb.kiral.qayd.SaleKind
@@ -89,7 +90,10 @@ data class ShopFacts(
     val rev: Long,
     val variantsEnabled: Boolean = false,
     val canDiscount: Boolean? = null,
-    val canCredit: Boolean? = null
+    val canCredit: Boolean? = null,
+    /** The number customers call, and the shop's own words per stage. */
+    val phone: String = "",
+    val reminderTemplates: Map<String, String> = emptyMap()
 )
 
 /** The server calls the sync uses, kept behind an interface so tests need no network. */
@@ -187,6 +191,21 @@ object SyncLogic {
         put("notes", c.notes.take(2000))
         put("promise_date", c.promiseDate)
         put("account_no", c.accountNo)
+        // Only when it is set: an employee may not touch the flag, and a key that is absent leaves
+        // the server's own value alone. Clearing it is its own mutation, below.
+        if (c.disputedAt.isNotBlank()) put("disputed_at", c.disputedAt)
+    }
+
+    /** The customer as he is, with the disputed flag cleared on purpose. */
+    fun customerPayloadWithClearedDispute(c: Customer): JSONObject =
+        customerPayload(c).put("disputed_at", "")
+
+    /** One reminder this phone sent, so the dashboard and the other phones know it went out. */
+    fun reminderPayload(r: ReminderLog, message: String = ""): JSONObject = JSONObject().apply {
+        put("customer_id", r.customerId)
+        put("stage", r.stage)
+        put("sent_at", r.sentAt)
+        if (message.isNotBlank()) put("message", message.take(2000))
     }
 
     fun entryPayload(e: Entry): JSONObject = JSONObject().apply {
@@ -295,6 +314,21 @@ object SyncLogic {
     fun forShop(pending: List<PendingMutation>, shopId: String): List<PendingMutation> =
         pending.filter { it.shop.isBlank() || it.shop == shopId }
 
+    /** The shop settings the phone may write: the categories, the rate, the number and the words. */
+    fun shopPayload(categories: List<String>, rate: Long, phone: String, templates: Map<String, String>): JSONObject =
+        JSONObject().apply {
+            put("categories", JSONArray(categories))
+            put("rate_lbp_per_usd", if (rate > 0L) rate else JSONObject.NULL)
+            put("phone", phone.trim().take(32))
+            val words = JSONObject()
+            for (stage in listOf("alert", "first", "firm", "final")) {
+                val text = templates[stage]?.trim().orEmpty()
+                // An empty key means "back to the app's default", which is how the server reads it.
+                words.put(stage, if (text.isEmpty()) "" else text.take(1000))
+            }
+            put("reminder_templates", words)
+        }
+
     /** What the user block says this account may do, with "the server did not say" kept apart. */
     data class UserFacts(
         val canManageProducts: Boolean? = null,
@@ -324,7 +358,16 @@ object SyncLogic {
         rev = shop.optLong("rev", 0L),
         variantsEnabled = shop.optBoolean("variants_enabled", false),
         canDiscount = if (shop.has("can_discount")) shop.optBoolean("can_discount", false) else null,
-        canCredit = if (shop.has("can_credit")) shop.optBoolean("can_credit", false) else null
+        canCredit = if (shop.has("can_credit")) shop.optBoolean("can_credit", false) else null,
+        phone = shop.optString("phone"),
+        reminderTemplates = shop.optJSONObject("reminder_templates")?.let { words ->
+            val out = LinkedHashMap<String, String>()
+            for (key in words.keys()) {
+                val text = words.optString(key).trim()
+                if (text.isNotEmpty()) out[key] = text
+            }
+            out
+        } ?: emptyMap()
     )
 
     /**
@@ -338,6 +381,7 @@ object SyncLogic {
             "customer" -> ledger.customers.firstOrNull { it.id == m.id }?.rev
             "entry" -> ledger.entries.firstOrNull { it.id == m.id }?.rev
             "sale" -> ledger.sales.firstOrNull { it.id == m.id }?.rev
+            "reminder" -> ledger.reminders.firstOrNull { it.id == m.id }?.rev
             else -> null
         } ?: return@map m
         if (now == m.baseRev) m else m.copy(baseRev = now)
@@ -351,7 +395,7 @@ object SyncLogic {
         val first = pending.filter { it.type == "shop" || it.type == "customer" || it.type == "product" }
         // A sale's lines point at a product and a variant, and a credit sale at a customer, so it
         // follows all three; a movement the sale derives follows the sale.
-        val then = pending.filter { it.type == "entry" || it.type == "variant" || it.type == "sale" }
+        val then = pending.filter { it.type == "entry" || it.type == "variant" || it.type == "sale" || it.type == "reminder" }
         return first + then
     }
 
@@ -361,6 +405,7 @@ object SyncLogic {
         "variant" -> m.data?.optString("product_id").orEmpty().ifBlank { null }
         // A credit sale needs its customer first; a cash sale has none and needs nothing.
         "sale" -> m.data?.optString("customer_id").orEmpty().ifBlank { null }
+        "reminder" -> m.data?.optString("customer_id").orEmpty().ifBlank { null }
         else -> null
     }
 
@@ -454,6 +499,10 @@ object SyncLogic {
             if (s.rev > 0L || s.id in queued || s.id in kept || s.id in stillborn) continue
             out = out + PendingMutation("sale", "upsert", s.id, 0L, salePayload(s), shopId)
         }
+        for (r in ledger.reminders) {
+            if (r.rev > 0L || r.id in queued || r.id in kept) continue
+            out = out + PendingMutation("reminder", "upsert", r.id, 0L, reminderPayload(r), shopId)
+        }
         return out
     }
 
@@ -508,6 +557,7 @@ object SyncLogic {
         var products = ledger.products
         var variants = ledger.variants
         var sales = ledger.sales
+        var reminders = ledger.reminders
         for (i in 0 until results.length()) {
             val row = results.optJSONObject(i) ?: continue
             // A conflict is the server's own record coming down on the next pull; adopting its
@@ -531,6 +581,7 @@ object SyncLogic {
                 "variant" -> variants = variants.map { if (it.id == id) it.copy(rev = rev) else it }
                 // An applied void comes back as the same sale with its status and revision moved;
                 // taking both here means the receipt is final without waiting for a pull.
+                "reminder" -> reminders = reminders.map { if (it.id == id) it.copy(rev = rev) else it }
                 "sale" -> sales = sales.map {
                     if (it.id != id) it
                     else it.copy(
@@ -543,7 +594,7 @@ object SyncLogic {
                 }
             }
         }
-        return Ledger(customers = customers, entries = entries, products = products, variants = variants, sales = sales)
+        return Ledger(customers = customers, entries = entries, products = products, variants = variants, sales = sales, reminders = reminders)
     }
 
     fun mutationsArray(pending: List<PendingMutation>): JSONArray {
@@ -591,7 +642,8 @@ object SyncLogic {
                 createdAt = createdAt,
                 promiseDate = row.optString("promise_date"),
                 accountNo = row.optInt("account_no", 0),
-                rev = rev
+                rev = rev,
+                disputedAt = if (row.has("disputed_at") && !row.isNull("disputed_at")) row.optString("disputed_at") else ""
             )
             if (index >= 0) customers[index] = customer else customers.add(customer)
         }
@@ -757,7 +809,34 @@ object SyncLogic {
             if (index >= 0) sales[index] = sale else sales.add(sale)
         }
 
-        return Ledger(customers = customers, entries = entries, products = products, variants = variants, sales = sales).ordered()
+        val reminders = ledger.reminders.toMutableList()
+        val reminderRows = pull.optJSONArray("reminders") ?: JSONArray()
+        for (i in 0 until reminderRows.length()) {
+            val row = reminderRows.optJSONObject(i) ?: continue
+            val id = row.optString("id")
+            if (id.isBlank()) continue
+            if (row.optBoolean("deleted", false)) {
+                reminders.removeAll { it.id == id }
+                continue
+            }
+            val rev = row.optLong("rev", 0L)
+            val index = reminders.indexOfFirst { it.id == id }
+            if (index >= 0 && reminders[index].rev >= rev) continue
+            val log = ReminderLog(
+                id = id,
+                customerId = row.optString("customer_id"),
+                kind = row.optString("kind", "reminder"),
+                stage = row.optString("stage"),
+                channel = row.optString("channel", "whatsapp"),
+                sentAt = row.optString("sent_at"),
+                amountUsd = row.optLong("amount_usd", 0L),
+                amountLbp = row.optLong("amount_lbp", 0L),
+                rev = rev
+            )
+            if (index >= 0) reminders[index] = log else reminders.add(log)
+        }
+
+        return Ledger(customers = customers, entries = entries, products = products, variants = variants, sales = sales, reminders = reminders).ordered()
     }
 }
 

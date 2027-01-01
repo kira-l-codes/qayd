@@ -34,7 +34,13 @@ data class Customer(
      * The server's revision of this customer when it was last synced. Zero until the record has
      * been to the server; it is what the next push sends as base_rev.
      */
-    val rev: Long = 0L
+    val rev: Long = 0L,
+    /**
+     * When the customer said the debt is settled, as the server's ISO timestamp, or blank. While it
+     * is set he is out of the reminder list and gets nothing until it is cleared: chasing a man who
+     * says he paid while the shop checks is how a regular customer is lost.
+     */
+    val disputedAt: String = ""
 )
 
 /**
@@ -234,12 +240,31 @@ data class Sale(
     val paidTotal: Long get() = payments.sumOf { it.amount }
 }
 
+/** A message the shop sent a customer: a reminder, or one of the two receipts. */
+data class ReminderLog(
+    val id: String,
+    val customerId: String,
+    val kind: String = "reminder",
+    /** The stage of a reminder; blank on a sale or a payment message. */
+    val stage: String = "",
+    val channel: String = "whatsapp",
+    /** The server's ISO timestamp of when it went out. */
+    val sentAt: String = "",
+    val amountUsd: Long = 0L,
+    val amountLbp: Long = 0L,
+    val rev: Long = 0L
+) {
+    /** The day it went out, for the line that says he was already reminded at this stage. */
+    val day: String get() = sentAt.take(10)
+}
+
 data class Ledger(
     val customers: List<Customer> = emptyList(),
     val entries: List<Entry> = emptyList(),
     val products: List<Product> = emptyList(),
     val variants: List<Variant> = emptyList(),
-    val sales: List<Sale> = emptyList()
+    val sales: List<Sale> = emptyList(),
+    val reminders: List<ReminderLog> = emptyList()
 ) {
     /** Newest customer first, which is the order the file is read in. */
     fun ordered(): Ledger = copy(
@@ -263,6 +288,13 @@ data class Settings(
     val lastCategory: String = "",
     /** How many lira to the dollar, as the shop owner sets it. Zero means he has not set one yet. */
     val rateLbpPerUsd: Long = 0L,
+    /** The number a customer is asked to call, written once in Settings and dropped into reminders. */
+    val shopPhone: String = "",
+    /**
+     * The shop's own words for each reminder stage, keyed alert/first/firm/final. A stage missing
+     * here uses the app's default, which is also the dashboard's.
+     */
+    val reminderTemplates: Map<String, String> = emptyMap(),
     /**
      * The server the shop lives on. Baked in so nobody has to type a URL to get in, and editable
      * in Settings for a shop that runs its own.

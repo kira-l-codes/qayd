@@ -51,6 +51,8 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Lock
@@ -244,6 +246,10 @@ fun HomeShell(state: QaydState) {
 
     if (state.showRate) {
         RateSheet(state, onDismiss = { state.showRate = false })
+    }
+
+    if (state.showPhone) {
+        ShopPhoneSheet(state, onDismiss = { state.showPhone = false })
     }
 
     if (state.showConflicts) {
@@ -664,10 +670,7 @@ fun CustomerScreen(state: QaydState, customerId: String) {
 
         GlassHeader(
             title = customer.name,
-            subtitle = listOfNotNull(
-                customer.phone.ifBlank { null },
-                customer.accountNo.takeIf { it > 0 }?.let { "رقم الحساب $it" }
-            ).joinToString(" · ").ifBlank { null },
+            subtitle = customerSubtitle(customer),
             scrolled = scrolled,
             onBack = { state.back() },
             onMenu = { state.showCustomerMenu = true },
@@ -1153,6 +1156,16 @@ fun CustomerFilterSheet(state: QaydState, onDismiss: () -> Unit) {
     }
 }
 
+/**
+ * The line under a customer's name: his phone, and his number in the shop's book. The digits are
+ * isolated so they keep their own left-to-right order inside the Arabic line — «رقم الحساب 12» can
+ * never come out with the number flipped.
+ */
+fun customerSubtitle(customer: Customer): String? = listOfNotNull(
+    customer.phone.ifBlank { null },
+    customer.accountNo.takeIf { it > 0 }?.let { "رقم الحساب " + Money.ltr(it.toString()) }
+).joinToString(" · ").ifBlank { null }
+
 /** «٣ تغييرات بانتظار الإرسال» — the queue on screen, so saved and sent never look the same. */
 private fun pendingLabel(count: Int): String = when (count) {
     1 -> "تغيير واحد بانتظار الإرسال"
@@ -1175,6 +1188,20 @@ fun HomeMenuSheet(state: QaydState, onExport: () -> Unit, onImport: () -> Unit) 
                 state.route = Route.Till
             },
             value = "الفواتير"
+        )
+        SheetAction(
+            Icons.Rounded.NotificationsActive,
+            "تذكير الديون",
+            onClick = {
+                state.showMenu = false
+                state.route = Route.Reminders
+            },
+            value = remindersCountLabel(
+                state.customers.count { c ->
+                    val b = lb.kiral.qayd.Balances.balance(c.id, state.entries)
+                    b.usd > 0L || b.lbp > 0L
+                }
+            )
         )
         SheetAction(
             Icons.Rounded.ReceiptLong,
@@ -1276,6 +1303,15 @@ fun HomeMenuSheet(state: QaydState, onExport: () -> Unit, onImport: () -> Unit) 
                 state.showMenu = false
                 state.showCategories = true
             })
+            SheetAction(
+                Icons.Rounded.Phone,
+                "رقم المحل",
+                onClick = {
+                    state.showMenu = false
+                    state.showPhone = true
+                },
+                value = state.settings.shopPhone.ifBlank { "لم يُحدَّد" }
+            )
             SheetAction(
                 Icons.Rounded.CurrencyExchange,
                 "سعر صرف الدولار",

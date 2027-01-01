@@ -42,6 +42,7 @@ import lb.kiral.qayd.ui.LoginScreen
 import lb.kiral.qayd.ui.ProductFormScreen
 import lb.kiral.qayd.ui.ProductsScreen
 import lb.kiral.qayd.ui.ReceiptScreen
+import lb.kiral.qayd.ui.RemindersScreen
 import lb.kiral.qayd.ui.SalesScreen
 import lb.kiral.qayd.ui.TillScreen
 import lb.kiral.qayd.ui.Motion
@@ -124,6 +125,7 @@ fun QaydApp(
                         is Route.ProductForm -> ProductFormScreen(state, route.id)
                         is Route.Till -> TillScreen(state)
                         is Route.Sales -> SalesScreen(state)
+                        is Route.Reminders -> RemindersScreen(state)
                         is Route.Receipt -> ReceiptScreen(state, route.id)
                     }
                 }

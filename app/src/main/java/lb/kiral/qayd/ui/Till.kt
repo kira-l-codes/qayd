@@ -623,7 +623,7 @@ fun ReceiptScreen(state: QaydState, id: String) {
                     modifier = Modifier.weight(1f)
                 )
                 if (customer != null) {
-                    Text("حساب ${customer.accountNo}", style = Type.small, color = colors.muted)
+                    Text("حساب " + Money.ltr(customer.accountNo.toString()), style = Type.small, color = colors.muted)
                 }
             }
         }

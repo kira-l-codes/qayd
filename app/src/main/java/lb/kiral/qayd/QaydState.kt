@@ -82,6 +82,11 @@ sealed interface Route {
         override val depth: Int get() = 1
     }
 
+    /** The debts worth a word, and the four stages of saying it. */
+    data object Reminders : Route {
+        override val depth: Int get() = 1
+    }
+
     data class Receipt(val id: String) : Route {
         override val depth: Int get() = 2
     }
@@ -234,6 +239,7 @@ class QaydState(
     var reportPeriod by mutableStateOf(ReportPeriod.MONTH)
     var showCategories by mutableStateOf(false)
     var showRate by mutableStateOf(false)
+    var showPhone by mutableStateOf(false)
     var showConflicts by mutableStateOf(false)
     var showServer by mutableStateOf(false)
     var promiseSheetOpen by mutableStateOf(false)
@@ -347,6 +353,7 @@ class QaydState(
             is Route.ProductForm -> Route.Products
             is Route.Till -> Route.Home
             is Route.Sales -> Route.Home
+            is Route.Reminders -> Route.Home
             is Route.Receipt -> Route.Sales
             is Route.Form -> when (current.origin) {
                 EntryOrigin.CUSTOMER -> Route.Customer(current.customerId)
@@ -637,6 +644,59 @@ class QaydState(
         return SaleResult.Saved(voided)
     }
 
+    // ------------------------------------------------------------------ reminders
+
+    /** The messages this shop has sent, newest first. */
+    val reminderLog: List<ReminderLog> get() = ledger.reminders
+
+    /** The last time this customer was reminded at this stage, as the server recorded it. */
+    fun lastReminderAt(customerId: String, stage: ReminderStage): String? =
+        ledger.reminders
+            .filter { it.customerId == customerId && it.kind == "reminder" && it.stage == stage.wire }
+            .mapNotNull { it.sentAt.takeIf { text -> text.isNotBlank() } }
+            .maxOrNull()
+
+    /**
+     * Records a reminder that has just gone out: written here at once so the line «انذكّر بهذه
+     * المرحلة» is true on this phone, and queued so the dashboard and the other phones learn it
+     * too. The id is the phone's, so a retry can never write the same reminder twice.
+     */
+    fun logReminder(customerId: String, stage: ReminderStage, message: String): ReminderLog {
+        val log = ReminderLog(
+            id = UUID.randomUUID().toString(),
+            customerId = customerId,
+            kind = "reminder",
+            stage = stage.wire,
+            channel = "whatsapp",
+            sentAt = java.time.OffsetDateTime.now().toString(),
+            amountUsd = Balances.balance(customerId, ledger.entries).usd,
+            amountLbp = Balances.balance(customerId, ledger.entries).lbp
+        )
+        persist(ledger.copy(reminders = ledger.reminders + log))
+        rememberPending { SyncLogic.enqueueUpsert(it, "reminder", log.id, 0L, SyncLogic.reminderPayload(log, message), sync.shopId) }
+        return log
+    }
+
+    /** The owner's call: the customer says he paid, so the reminders stop until it is cleared. */
+    fun setDisputed(customerId: String, disputed: Boolean): Boolean {
+        val customer = customer(customerId) ?: return false
+        if (sync.isEmployee) {
+            message = "هذا الإجراء متاح لصاحب المحل فقط."
+            return false
+        }
+        val stamp = if (disputed) java.time.OffsetDateTime.now().toString() else ""
+        val updated = customer.copy(disputedAt = stamp)
+        persist(ledger.copy(customers = ledger.customers.map { if (it.id == customerId) updated else it }))
+        // Clearing it has to be said out loud, because a missing key leaves the server's flag alone.
+        val payload = if (disputed) SyncLogic.customerPayload(updated) else SyncLogic.customerPayloadWithClearedDispute(updated)
+        queueUpsert("customer", customerId, updated.rev, payload)
+        message = if (disputed) "انعلّم الزبون معترض — ما بيوصله تذكير" else "انشال وسم معترض"
+        return true
+    }
+
+    /** The customers whose reminders are stopped because they say the debt is settled. */
+    val disputedCustomers: List<Customer> get() = customers.filter { it.disputedAt.isNotBlank() }
+
     /** The day he promised to pay by, or blank to take the promise back. */
     fun setPromise(customerId: String, date: String) {
         val customer = customer(customerId) ?: return
@@ -704,6 +764,28 @@ class QaydState(
         queueShop()
         message = if (settings.rateLbpPerUsd > 0L) "حُفظ سعر الصرف" else "أُزيل سعر الصرف"
     }
+
+    /** The number customers call, written once and dropped into every reminder. */
+    fun setShopPhone(number: String) {
+        settings = settings.copy(shopPhone = number.trim())
+        store.saveSettings(settings)
+        queueShop()
+        message = "حُفظ رقم المحل"
+    }
+
+    /** The shop's own words for one stage; blank puts the app's default back. */
+    fun saveStageTemplate(stage: ReminderStage, text: String) {
+        val next = LinkedHashMap(settings.reminderTemplates)
+        if (text.isBlank()) next.remove(stage.wire) else next[stage.wire] = text.trim()
+        settings = settings.copy(reminderTemplates = next)
+        store.saveSettings(settings)
+        queueShop()
+        message = if (text.isBlank()) "رجعت الكلمات الافتراضية" else "حُفظ النص"
+    }
+
+    /** The words in force for a stage: the shop's own, or the app's default which is the dashboard's. */
+    fun templateFor(stage: ReminderStage): String =
+        settings.reminderTemplates[stage.wire]?.takeIf { it.isNotBlank() } ?: stage.template
 
     /** The two balances as one approximate dollar figure, or null when he has not set a rate. */
     fun approximateUsd(usd: Long, lbp: Long): Long? =
@@ -809,10 +891,12 @@ class QaydState(
      */
     private fun queueShop() {
         if (!sync.signedIn) return
-        val data = JSONObject().apply {
-            put("categories", JSONArray(settings.categories))
-            put("rate_lbp_per_usd", if (settings.rateLbpPerUsd > 0L) settings.rateLbpPerUsd else JSONObject.NULL)
-        }
+        val data = SyncLogic.shopPayload(
+            categories = settings.categories,
+            rate = settings.rateLbpPerUsd,
+            phone = settings.shopPhone,
+            templates = settings.reminderTemplates
+        )
         queueUpsert("shop", "shop", sync.shopRev, data)
     }
 
@@ -961,6 +1045,19 @@ class QaydState(
     }
 
     /** Puts a queue in place without a network, for the screen tests. */
+    /** Puts a reminder row in the log without a network, for the screen tests. */
+    internal fun seedReminderForTest(customerId: String, stage: String, sentAt: String) {
+        val log = ReminderLog(
+            id = UUID.randomUUID().toString(),
+            customerId = customerId,
+            kind = "reminder",
+            stage = stage,
+            sentAt = sentAt,
+            rev = 1L
+        )
+        ledger = ledger.copy(reminders = ledger.reminders + log)
+    }
+
     internal fun seedQueue(queued: List<PendingMutation>) {
         sync = sync.copy(pending = queued)
         syncStore.save(sync)
@@ -1225,9 +1322,19 @@ class QaydState(
         if (facts.rev <= sync.shopRev) return null
         val nextCategories = facts.categories ?: settings.categories
         val nextRate = facts.rate ?: settings.rateLbpPerUsd
-        val changed = nextCategories != settings.categories || nextRate != settings.rateLbpPerUsd
+        val nextPhone = facts.phone.ifBlank { settings.shopPhone }
+        val nextTemplates = if (facts.reminderTemplates.isEmpty()) settings.reminderTemplates else facts.reminderTemplates
+        val changed = nextCategories != settings.categories ||
+            nextRate != settings.rateLbpPerUsd ||
+            nextPhone != settings.shopPhone ||
+            nextTemplates != settings.reminderTemplates
         if (changed) {
-            settings = settings.copy(categories = nextCategories, rateLbpPerUsd = nextRate)
+            settings = settings.copy(
+                categories = nextCategories,
+                rateLbpPerUsd = nextRate,
+                shopPhone = nextPhone,
+                reminderTemplates = nextTemplates
+            )
             store.saveSettings(settings)
         }
         sync = sync.copy(
