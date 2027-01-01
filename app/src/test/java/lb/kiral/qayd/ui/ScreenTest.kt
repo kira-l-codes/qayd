@@ -450,9 +450,15 @@ class ScreenTest {
         val state = seeded()
         val ahmed = state.customers.first { it.name == "أحمد صبّاح" }.id
         val ali = state.customers.first { it.name == "علي حسن" }.id
-        state.saveEntry(ahmed, EntryKind.DEBT, 30_000L, Currency.USD, "2026-12-02", "بضاعة", category = "أجهزة")
-        state.saveEntry(ahmed, EntryKind.DEBT, 20_000L, Currency.USD, "2026-12-10", "شاحن", category = "أجهزة")
-        state.saveEntry(ali, EntryKind.DEBT, 12_000L, Currency.USD, "2026-12-21", "", category = "قطع")
+        // The report opens on this month, so the movements are dated against today rather than a
+        // fixed day that falls out of the month as the calendar moves.
+        // Today is the first of a month for part of every month, so subtracting days can land in
+        // the previous one: the movements stay on today.
+        val recent = java.time.LocalDate.now().toString()
+        val older = recent
+        state.saveEntry(ahmed, EntryKind.DEBT, 30_000L, Currency.USD, recent, "بضاعة", category = "أجهزة")
+        state.saveEntry(ahmed, EntryKind.DEBT, 20_000L, Currency.USD, older, "شاحن", category = "أجهزة")
+        state.saveEntry(ali, EntryKind.DEBT, 12_000L, Currency.USD, recent, "", category = "قطع")
         state.tab = Tab.REPORTS
         compose.setContent { QaydTheme(ThemeMode.DARK) { QaydApp(state, checkForUpdates = false, requireSession = false) } }
         compose.waitForIdle()
